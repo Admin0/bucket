@@ -557,8 +557,11 @@ body:has(#gpx-list-container.on) #gpx-list-view-toggle .icon:before {
 
 @media (prefers-color-scheme: dark) {
 
-    #route-search,
-    #route-search-filter .item {
+    #route-search {
+        border: 1px solid #444;
+    }
+
+    #route-search-filter ol>li {
         border: 1px solid #444;
     }
 

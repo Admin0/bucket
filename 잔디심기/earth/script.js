@@ -5,21 +5,44 @@ import { initializeTooltips, settingsTerraium, settingsRouteDesign, settingsRout
 // 전역 'hermes' 객체 초기화
 const hermes = { gpx, initializeTooltips, settingsTerraium, settingsRouteDesign, settingsRouteSearch };
 
-// const style_light = VersaTilesStyle.graybeard({
-//     baseUrl: "https://tiles.versatiles.org/",
-//     language: "ko",
-//     // recolor: { blend: 0.2, blendColor: "#FFF" }
-// });
-// const style_dark = VersaTilesStyle.shadow({
-//     baseUrl: "https://tiles.versatiles.org/",
-//     language: "ko",
-//     // recolor: { blend: 0.2, blendColor: "#000" }
-// });
-const style_light = 'https://tiles.openfreemap.org/styles/positron';
-const style_dark = 'https://tiles.openfreemap.org/styles/dark';
+const styleThemeFile = "style_theme.json";
+const stylePaletteFile = "style_theme_palette.json";
+// free styles are powered by https://tiles.openfreemap.org/
 const style_maptilerlight = "https://api.maptiler.com/maps/019d5607-c62e-736d-adde-04f8f879a22b/style.json?key=Bdy6sMAQwxQOz1O2ur6a";
 const style_maptilerdark = "https://api.maptiler.com/maps/019c17e7-c33a-70d9-ac59-ac40754b0df4/style.json?key=Bdy6sMAQwxQOz1O2ur6a";
 const freeServiceStorageKey = "earth.useFreeService";
+
+async function loadThemedFreeStyle(theme) {
+    const [styleResponse, paletteResponse] = await Promise.all([
+        fetch(styleThemeFile),
+        fetch(stylePaletteFile)
+    ]);
+    if (!styleResponse.ok) throw new Error(`Could not load ${styleThemeFile}: ${styleResponse.status}`);
+    if (!paletteResponse.ok) throw new Error(`Could not load ${stylePaletteFile}: ${paletteResponse.status}`);
+
+    const [style, palettes] = await Promise.all([styleResponse.json(), paletteResponse.json()]);
+    const palette = palettes[theme];
+    if (!palette || typeof palette !== "object" || Array.isArray(palette)) {
+        throw new Error(`No color palette is defined for the "${theme}" theme.`);
+    }
+
+    function resolveColorTokens(value) {
+        if (typeof value === "string" && value.startsWith("$")) {
+            const token = value.slice(1);
+            if (!Object.prototype.hasOwnProperty.call(palette, token) || typeof palette[token] !== "string") {
+                throw new Error(`Missing color token "${token}" in ${stylePaletteFile}.`);
+            }
+            return palette[token];
+        }
+        if (Array.isArray(value)) return value.map(resolveColorTokens);
+        if (value && typeof value === "object") {
+            return Object.fromEntries(Object.entries(value).map(([key, nestedValue]) => [key, resolveColorTokens(nestedValue)]));
+        }
+        return value;
+    }
+
+    return { style: resolveColorTokens(style), palette };
+}
 
 class EarthControl {
     constructor(useFreeService) {
@@ -90,9 +113,19 @@ class EarthControl {
     }
 
     // All original code is now placed after the async check to ensure `useFreeService` is correctly set.
-    const initialStyleUrl = useFreeService
-        ? (currentStyle === "light" ? style_light : style_dark)
-        : (currentStyle === "light" ? style_maptilerlight : style_maptilerdark);
+    let initialStyleUrl;
+    let themePalette;
+    if (useFreeService) {
+        const themedStyle = await loadThemedFreeStyle(currentStyle);
+        initialStyleUrl = themedStyle.style;
+        themePalette = themedStyle.palette;
+    } else {
+        initialStyleUrl = currentStyle === "light" ? style_maptilerlight : style_maptilerdark;
+    }
+    if (useFreeService) {
+        const demSource = new mlcontour.DemSource({ url: "https://tiles.mapterhorn.com/{z}/{x}/{y}.webp", encoding: "terrarium", worker: true, cacheSize: 100, timeoutMs: 10_000 });
+        demSource.setupMaplibre(maplibregl);
+    }
     const map = new maplibregl.Map({
         container: "map",
         style: initialStyleUrl,
@@ -201,8 +234,8 @@ class EarthControl {
         if (!map.getSource("gpx-lines-source")) map.addSource("gpx-lines-source", { type: "geojson", data: { type: "FeatureCollection", features: [] }, lineMetrics: true });
         if (!map.getSource("gpx-points-source")) map.addSource("gpx-points-source", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
 
-        const mountainLabelColor = "#689268";
-        const mountainHaloColor = currentStyle === "light" ? "#f2f3f0" : "#0c0c0c";
+        const mountainLabelColor = useFreeService ? themePalette.mountainLabel : "#689268";
+        const mountainHaloColor = useFreeService ? themePalette.mountainHalo : (currentStyle === "light" ? "#f2f3f0" : "#0c0c0c");
         const mountainIconId = "mountain-peak-icon";
         if (useFreeService && !map.hasImage(mountainIconId)) {
             const canvas = document.createElement("canvas");
@@ -223,24 +256,8 @@ class EarthControl {
             map.addImage(mountainIconId, context.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: 2 });
         }
 
-        const demSource = new mlcontour.DemSource({ url: "https://tiles.mapterhorn.com/{z}/{x}/{y}.webp", encoding: "terrarium", worker: true, cacheSize: 100, timeoutMs: 10_000 });
-        demSource.setupMaplibre(maplibregl);
-        if (!map.getSource("dem") && useFreeService) map.addSource("dem", { type: "raster-dem", encoding: "terrarium", tiles: [demSource.sharedDemProtocolUrl], tileSize: 256, maxzoom: 12 });
-        if (!map.getSource("contour-source") && useFreeService)
-            map.addSource("contour-source", {
-                type: "vector",
-                tiles: [
-                    demSource.contourProtocolUrl({
-                        thresholds: { 10: [200, 800], 11: [100, 400], 12: [50, 200], 13: [25, 100], 14: [10, 50] },
-                        contourLayer: "contours",
-                        elevationKey: "ele",
-                        levelKey: "level"
-                    })
-                ]
-            });
-
         // const layerinsertBefore = useFreeService ? "label-address-housenumber" : "Country border";
-        const layerinsertBefore = useFreeService ? (currentStyle === "light" ? "label_other" : "place_other") : "Country border";
+        const layerinsertBefore = useFreeService ? "place_other" : "Country border";
         // console.log("Layer insert before:", map.getStyle().layers);
         const lineLayout = { "line-join": "round", "line-cap": "round" };
         const normalColors = { start: "#00ff80", end: "#004D40", searchStart: "#F98D00", searchEnd: "#ff1744", border: "rgba(255, 255, 255, 1)", base: "#00b264" };
@@ -253,25 +270,6 @@ class EarthControl {
         const highlightFilter = ["==", ["get", "id"], -1];
 
         const layers = [
-            ...(useFreeService ? [{
-                id: "hillshade-layer", type: "hillshade", source: "dem", layout: { visibility: "none" }, paint: { "hillshade-exaggeration": 0.1 }
-            }, {
-                id: "contour-lines",
-                type: "line",
-                source: "contour-source",
-                "source-layer": "contours",
-                layout: { "line-join": "round", visibility: useFreeService ? "visible" : "none" },
-                paint: { "line-opacity": 0.25, "line-width": ["match", ["get", "level"], 1, 1.5, 0.5], "line-color": "#777" }
-            }, {
-                id: "contour-labels",
-                type: "symbol",
-                source: "contour-source",
-                "source-layer": "contours",
-                filter: [">", ["get", "level"], 0],
-                layout: { "symbol-placement": "line", "symbol-spacing": 300, "text-size": 10, "text-field": ["concat", ["number-format", ["get", "ele"], {}], " m"], "text-font": ["Noto Sans Bold"] },
-                paint: { "text-color": "#777" }
-
-            }] : []),
             {
                 id: "gpx-line-base",
                 type: "line",
@@ -335,49 +333,7 @@ class EarthControl {
                     ],
                     "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 9, 2, 16, 5]
                 }
-            },
-            ...(useFreeService ? [{
-                id: "mountain-peak-labels",
-                type: "symbol",
-                source: "openmaptiles",
-                "source-layer": "mountain_peak",
-                minzoom: 9,
-                filter: [
-                    "all",
-                    ["any", ["has", "name:ko"], ["has", "name"], ["has", "name:latin"]],
-                    [
-                        "any",
-                        ["all",
-                            ["<=", ["zoom"], 13],
-                            [">=", ["to-number", ["coalesce", ["get", "ele"], 0]], 100],
-                            ["<=", ["to-number", ["coalesce", ["get", "rank"], 4]], 3]
-                        ],
-                        [">", ["zoom"], 13]
-                    ]
-                ],
-                layout: {
-                    "text-field": [
-                        "concat",
-                        ["coalesce", ["get", "name:ko"], ["get", "name"], ["get", "name:latin"]],
-                        ["case", ["has", "ele"], ["concat", "\n", ["to-string", ["get", "ele"]], " m"], ""]
-                    ],
-                    "text-font": ["Noto Sans Bold"],
-                    "text-size": 12,
-                    "text-max-width": 8,
-                    "text-padding": 2,
-                    "icon-image": "mountain-peak-icon",
-                    "icon-anchor": "bottom",
-                    "icon-allow-overlap": false,
-                    "icon-size": 1,
-                    "text-anchor": "top",
-                    "text-offset": [0, 0.4]
-                },
-                paint: {
-                    "text-color": mountainLabelColor,
-                    "text-halo-color": currentStyle === "light" ? "#f2f3f0" : "#0c0c0c",
-                    "text-halo-width": 1.5
-                }
-            }] : []),
+            }
         ];
 
         layers.forEach((layer) => {
