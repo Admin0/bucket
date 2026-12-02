@@ -139,6 +139,8 @@ class EarthControl {
         .addControl(new maplibregl.NavigationControl({ visualizePitch: true, showZoom: true, showCompass: true }), 'bottom-right')
         .addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, showUserHeading: true }), 'bottom-right');
 
+    // window.mapInstance = map;
+
     let freeStyleFallbackStarted = false;
     map.on("error", ({ error }) => {
         if (useFreeService || freeStyleFallbackStarted) return;
@@ -477,6 +479,11 @@ class EarthControl {
         hermes.key();
 
     });
+
+    // map.on("click", (e) => {
+    //     const features = map.queryRenderedFeatures(e.point, {});
+    //     console.log(features.map(f => f.properties));
+    // });
 
     // map.on("zoom", () => console.log(map.getZoom().toFixed(1)));
 })();
