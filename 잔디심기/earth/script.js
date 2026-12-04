@@ -1,47 +1,60 @@
 import * as maplibregl from 'https://unpkg.com/maplibre-gl@6.19.0/dist/maplibre-gl.mjs';
 import { gpx } from './script_gpx.js';
 import { initializeTooltips, settingsTerraium, settingsRouteDesign, settingsRouteSearch } from './script_sub.js';
+import { addMountainPeakIcon } from './style_theme_icons.js';
 
 // 전역 'hermes' 객체 초기화
 const hermes = { gpx, initializeTooltips, settingsTerraium, settingsRouteDesign, settingsRouteSearch };
 
 const styleThemeFile = "style_theme.json";
-const stylePaletteFile = "style_theme_palette.json";
+const styleValueFile = "style_theme_values.json";
 // free styles are powered by https://tiles.openfreemap.org/
 const style_maptilerlight = "https://api.maptiler.com/maps/019d5607-c62e-736d-adde-04f8f879a22b/style.json?key=Bdy6sMAQwxQOz1O2ur6a";
 const style_maptilerdark = "https://api.maptiler.com/maps/019c17e7-c33a-70d9-ac59-ac40754b0df4/style.json?key=Bdy6sMAQwxQOz1O2ur6a";
 const freeServiceStorageKey = "earth.useFreeService";
 
 async function loadThemedFreeStyle(theme) {
-    const [styleResponse, paletteResponse] = await Promise.all([
+    const [styleResponse, valueResponse] = await Promise.all([
         fetch(styleThemeFile),
-        fetch(stylePaletteFile)
+        fetch(styleValueFile)
     ]);
     if (!styleResponse.ok) throw new Error(`Could not load ${styleThemeFile}: ${styleResponse.status}`);
-    if (!paletteResponse.ok) throw new Error(`Could not load ${stylePaletteFile}: ${paletteResponse.status}`);
+    if (!valueResponse.ok) throw new Error(`Could not load ${styleValueFile}: ${valueResponse.status}`);
 
-    const [style, palettes] = await Promise.all([styleResponse.json(), paletteResponse.json()]);
-    const palette = palettes[theme];
-    if (!palette || typeof palette !== "object" || Array.isArray(palette)) {
-        throw new Error(`No color palette is defined for the "${theme}" theme.`);
+    const [style, values] = await Promise.all([styleResponse.json(), valueResponse.json()]);
+    if (!values || typeof values !== "object" || Array.isArray(values)) {
+        throw new Error(`${styleValueFile} must contain a values object.`);
     }
+    if (!values.system || typeof values.system !== "object" || Array.isArray(values.system)) {
+        throw new Error(`No shared system values are defined in ${styleValueFile}.`);
+    }
+    const themeValues = values[theme];
+    if (!themeValues || typeof themeValues !== "object" || Array.isArray(themeValues)) {
+        throw new Error(`No values are defined for the "${theme}" theme.`);
+    }
+    const resolvedValues = { ...values.system, ...themeValues };
 
-    function resolveColorTokens(value) {
+    function resolveTokens(value, tokenPath = new Set()) {
         if (typeof value === "string" && value.startsWith("$")) {
             const token = value.slice(1);
-            if (!Object.prototype.hasOwnProperty.call(palette, token) || typeof palette[token] !== "string") {
-                throw new Error(`Missing color token "${token}" in ${stylePaletteFile}.`);
+            if (!Object.prototype.hasOwnProperty.call(resolvedValues, token)) {
+                throw new Error(`Missing value token "${token}" in ${styleValueFile}.`);
             }
-            return palette[token];
+            if (tokenPath.has(token)) {
+                throw new Error(`Circular value token "${token}" in ${styleValueFile}.`);
+            }
+            const nextTokenPath = new Set(tokenPath);
+            nextTokenPath.add(token);
+            return resolveTokens(resolvedValues[token], nextTokenPath);
         }
-        if (Array.isArray(value)) return value.map(resolveColorTokens);
+        if (Array.isArray(value)) return value.map(item => resolveTokens(item, tokenPath));
         if (value && typeof value === "object") {
-            return Object.fromEntries(Object.entries(value).map(([key, nestedValue]) => [key, resolveColorTokens(nestedValue)]));
+            return Object.fromEntries(Object.entries(value).map(([key, nestedValue]) => [key, resolveTokens(nestedValue, tokenPath)]));
         }
         return value;
     }
 
-    return { style: resolveColorTokens(style), palette };
+    return { style: resolveTokens(style), values: resolvedValues };
 }
 
 class EarthControl {
@@ -114,11 +127,11 @@ class EarthControl {
 
     // All original code is now placed after the async check to ensure `useFreeService` is correctly set.
     let initialStyleUrl;
-    let themePalette;
+    let themeValues;
     if (useFreeService) {
         const themedStyle = await loadThemedFreeStyle(currentStyle);
         initialStyleUrl = themedStyle.style;
-        themePalette = themedStyle.palette;
+        themeValues = themedStyle.values;
     } else {
         initialStyleUrl = currentStyle === "light" ? style_maptilerlight : style_maptilerdark;
     }
@@ -236,26 +249,8 @@ class EarthControl {
         if (!map.getSource("gpx-lines-source")) map.addSource("gpx-lines-source", { type: "geojson", data: { type: "FeatureCollection", features: [] }, lineMetrics: true });
         if (!map.getSource("gpx-points-source")) map.addSource("gpx-points-source", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
 
-        const mountainLabelColor = useFreeService ? themePalette.mountainLabel : "#689268";
-        const mountainHaloColor = useFreeService ? themePalette.mountainHalo : (currentStyle === "light" ? "#f2f3f0" : "#0c0c0c");
-        const mountainIconId = "mountain-peak-icon";
-        if (useFreeService && !map.hasImage(mountainIconId)) {
-            const canvas = document.createElement("canvas");
-            canvas.width = 30;
-            canvas.height = 30;
-            const context = canvas.getContext("2d");
-            if (!context) throw new Error("Could not create the mountain icon canvas.");
-
-            context.scale(2, 2);
-            const mountainPath = new Path2D("m7.5 2c-0.3 0-0.4 0.2-0.6 0.4l-5.8 9.5c-0.1 0.1-0.1 0.3-0.1 0.4 0 0.5 0.4 0.7 0.7 0.7h11.6c0.4 0 0.7-0.2 0.7-0.7 0-0.2 0-0.2-0.1-0.4l-5.7-9.5c-0.2-0.2-0.4-0.4-0.7-0.4zm0 1.5 3.3 5.5h-0.8l-1.5-1.5-1 1.5-1-1.5-1.5 1.5h-0.9z");
-            context.lineJoin = "round";
-            context.lineWidth = 3;
-            context.strokeStyle = mountainHaloColor;
-            context.stroke(mountainPath);
-            context.fillStyle = mountainLabelColor;
-            context.fill(mountainPath);
-
-            map.addImage(mountainIconId, context.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: 2 });
+        if (useFreeService) {
+            addMountainPeakIcon(map, themeValues.mountainIconId, themeValues.mountainLabel, themeValues.mountainHalo);
         }
 
         // const layerinsertBefore = useFreeService ? "label-address-housenumber" : "Country border";
@@ -480,10 +475,10 @@ class EarthControl {
 
     });
 
-    // map.on("click", (e) => {
-    //     const features = map.queryRenderedFeatures(e.point, {});
-    //     console.log(features.map(f => f.properties));
-    // });
+    map.on("click", (e) => {
+        const features = map.queryRenderedFeatures(e.point, {});
+        console.log(features.map(f => f.properties));
+    });
 
-    // map.on("zoom", () => console.log(map.getZoom().toFixed(1)));
+    map.on("zoom", () => console.log(map.getZoom().toFixed(1)));
 })();

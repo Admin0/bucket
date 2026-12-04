@@ -1,4 +1,36 @@
 {
+  "system": {
+    "textFontRegular": ["Noto Sans Regular"],
+    "textFontBold": ["Noto Sans Bold"],
+    "textFontBoldItalic": ["Noto Sans Bold Italic"],
+    "textFontBoldLowercase": ["Noto Sans bold"],
+    "textFielfd": [
+      "case",
+      ["has", "name:ko"],
+      ["get", "name:ko"],
+      [
+        "all",
+        ["has", "name"],
+        ["has", "name_en"],
+        ["!=", ["get", "name"], ["get", "name_en"]]
+      ],
+      ["concat", ["get", "name"], "\n", ["get", "name_en"]],
+      ["coalesce", ["get", "name"], ["get", "name_en"]]
+    ],
+    "textFieldKoreanName": [
+      "coalesce",
+      ["get", "name:ko"],
+      ["concat", ["get", "name"], "\n", ["get", "name_en"]]
+    ],
+    "textFieldInternationalName": [
+      "case",
+      ["has", "name:nonlatin"],
+      ["concat", ["get", "name:latin"], "\n", ["get", "name:nonlatin"]],
+      ["coalesce", ["get", "name_en"], ["get", "name"]]
+    ],
+    "textFieldKoreanOnly": ["get", "name:ko"],
+    "mountainIconId": "mountain-peak-icon"
+  },
   "dark": {
     "background": "rgb(27 ,27 ,29)",
     "water": "rgba(10, 10, 10, 1)",
@@ -21,16 +53,17 @@
     "minorRoad": "rgba(10, 10, 10, 1)",
     "majorRoadCasing": "rgba(50, 50, 50, 1)",
     "majorRoad": "rgba(10, 10, 10, 1)",
-    "motorwayCasing": "rgba(72, 72, 72, 0.8)",
+    "motorwayCasing": "rgba(50, 50, 50, 1)",
     "motorway": "rgba(10, 10, 10, 1)",
     "motorwaySubtle": "#181818",
     "rail": "rgb(35,35,35)",
     "railDash": "rgb(12,12,12)",
+    "ferry": "rgb(45, 52, 58)",
     "highwayLabel": "rgba(128, 128, 128, 1)",
     "highwayLabelHalo": "rgba(0, 0, 0, 1)",
     "motorwayLabel": "hsl(0,0%,37%)",
-    "stateBoundary": "hsl(0,0%,21%)",
-    "countryBoundary": "hsl(0,0%,23%)",
+    "stateBoundary": "#9E9E9E71",
+    "countryBoundary": "#C9C8C871",
     "contour": "#777",
     "mountainLabel": "#689268",
     "mountainHalo": "#0c0c0c",
@@ -58,13 +91,14 @@
     "pierLine": "rgb(194, 200, 202)",
     "path": "rgba(168, 120, 90, 0.5)",
     "minorRoad": "rgb(234, 234, 229)",
-    "majorRoadCasing": "#ffffff",
+    "majorRoadCasing": "rgb(220,224,220)",
     "majorRoad": "rgb(234, 234, 229)",
     "motorwayCasing": "rgb(220,224,220)",
     "motorway": "rgb(234, 234, 230)",
     "motorwaySubtle": "rgb(234, 234, 229)",
     "rail": "rgb(219, 219, 218)",
     "railDash": "rgb(213, 213, 213)",
+    "ferry": "#95B5FA",
     "highwayLabel": "#666",
     "highwayLabelHalo": "#ffffff",
     "motorwayLabel": "#333",

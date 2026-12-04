@@ -75,7 +75,7 @@
       "type": "fill",
       "source": "openmaptiles",
       "source-layer": "landcover",
-      "minzoom": 1,
+      "filter": ["all", ["==", "class", "wood"]],
       "paint": {
         "fill-color": "$wood"
       }
@@ -116,12 +116,8 @@
       "layout": {
         "symbol-placement": "line",
         "symbol-spacing": 500,
-        "text-field": [
-          "coalesce",
-          ["get", "name:ko"],
-          ["concat", ["get", "name"], "\n", ["get", "name_en"]]
-        ],
-        "text-font": ["Noto Sans Regular"],
+        "text-field": "$textFieldKoreanName",
+        "text-font": "$textFontRegular",
         "text-rotation-alignment": "map",
         "text-size": 12
       },
@@ -281,7 +277,7 @@
       }
     },
     {
-      "id": "highway_path",
+      "id": "path",
       "type": "line",
       "source": "openmaptiles",
       "source-layer": "transportation",
@@ -296,11 +292,7 @@
         ],
         ["==", ["get", "class"], "path"]
       ],
-      "text-field": [
-        "coalesce",
-        ["get", "name:ko"],
-        ["concat", ["get", "name"], "\n", ["get", "name_en"]]
-      ],
+      "text-field": "$textFieldKoreanName",
       "layout": { "line-cap": "round", "line-join": "round" },
       "paint": {
         "line-color": "$path",
@@ -310,10 +302,10 @@
           "interpolate",
           ["exponential", 1.2],
           ["zoom"],
-          13,
-          1,
-          20,
-          10
+          8,
+          0.5,
+          18,
+          3
         ]
       }
     },
@@ -755,23 +747,12 @@
       "type": "symbol",
       "source": "openmaptiles",
       "source-layer": "transportation_name",
+      "minzoom": 10,
       "layout": {
         "symbol-placement": "line",
         "symbol-spacing": 350,
-        "text-field": [
-          "case",
-          ["has", "name:ko"],
-          ["get", "name:ko"],
-          [
-            "all",
-            ["has", "name"],
-            ["has", "name_en"],
-            ["!=", ["get", "name"], ["get", "name_en"]]
-          ],
-          ["concat", ["get", "name"], "\n", ["get", "name_en"]],
-          ["coalesce", ["get", "name"], ["get", "name_en"]]
-        ],
-        "text-font": ["Noto Sans Regular"],
+        "text-field": "$textFielfd",
+        "text-font": "$textFontRegular",
         "text-max-angle": 30,
         "text-pitch-alignment": "viewport",
         "text-rotation-alignment": "map",
@@ -807,7 +788,7 @@
         "symbol-placement": "line",
         "symbol-spacing": 350,
         "text-field": ["to-string", ["get", "ref"]],
-        "text-font": ["Noto Sans Regular"],
+        "text-font": "$textFontRegular",
         "text-pitch-alignment": "viewport",
         "text-rotation-alignment": "viewport",
         "text-size": 10
@@ -825,7 +806,7 @@
         "visibility": "visible"
       },
       "paint": {
-        "line-color": "rgba(187, 222, 251, 0.25)",
+        "line-color": "$ferry",
         "line-dasharray": [2, 2],
         "line-width": 1.1
       }
@@ -835,6 +816,7 @@
       "type": "line",
       "source": "openmaptiles",
       "source-layer": "boundary",
+      "minzoom": 5,
       "filter": [
         "all",
         ["==", ["get", "admin_level"], 4],
@@ -942,7 +924,7 @@
         "symbol-spacing": 300,
         "text-size": 10,
         "text-field": ["concat", ["number-format", ["get", "ele"], {}], " m"],
-        "text-font": ["Noto Sans Bold"]
+        "text-font": "$textFontBold"
       },
       "paint": { "text-color": "$contour" }
     },
@@ -954,12 +936,8 @@
       "minzoom": 8,
       "maxzoom": 16,
       "layout": {
-        "text-field": [
-          "coalesce",
-          ["get", "name:ko"],
-          ["concat", ["get", "name"], "\n", ["get", "name_en"]]
-        ],
-        "text-font": ["Noto Sans Bold Italic"],
+        "text-field": "$textFieldKoreanName",
+        "text-font": "$textFontBoldItalic",
         "visibility": "visible",
         "text-letter-spacing": 0.5,
         "text-line-height": 1.5,
@@ -1010,11 +988,11 @@
             ""
           ]
         ],
-        "text-font": ["Noto Sans Bold"],
+        "text-font": "$textFontBold",
         "text-size": 12,
         "text-max-width": 8,
         "text-padding": 2,
-        "icon-image": "mountain-peak-icon",
+        "icon-image": "$mountainIconId",
         "icon-anchor": "bottom",
         "icon-allow-overlap": false,
         "icon-size": 1,
@@ -1046,13 +1024,8 @@
       ],
       "layout": {
         "text-anchor": "center",
-        "text-field": [
-          "case",
-          ["has", "name:nonlatin"],
-          ["concat", ["get", "name:latin"], "\n", ["get", "name:nonlatin"]],
-          ["coalesce", ["get", "name_en"], ["get", "name"]]
-        ],
-        "text-font": ["Noto Sans Regular"],
+        "text-field": "$textFieldInternationalName",
+        "text-font": "$textFontRegular",
         "text-justify": "center",
         "text-offset": [0.5, 0],
         "text-size": 10,
@@ -1078,13 +1051,8 @@
       ],
       "layout": {
         "text-anchor": "center",
-        "text-field": [
-          "case",
-          ["has", "name:nonlatin"],
-          ["concat", ["get", "name:latin"], "\n", ["get", "name:nonlatin"]],
-          ["coalesce", ["get", "name_en"], ["get", "name"]]
-        ],
-        "text-font": ["Noto Sans Regular"],
+        "text-field": "$textFieldInternationalName",
+        "text-font": "$textFontRegular",
         "text-justify": "center",
         "text-offset": [0.5, 0],
         "text-size": 10,
@@ -1112,12 +1080,8 @@
       "layout": {
         "icon-size": 0.4,
         "text-anchor": "left",
-        "text-field": [
-          "coalesce",
-          ["get", "name:ko"],
-          ["concat", ["get", "name"], "\n", ["get", "name_en"]]
-        ],
-        "text-font": ["Noto Sans Regular"],
+        "text-field": "$textFieldKoreanName",
+        "text-font": "$textFontRegular",
         "text-justify": "left",
         "text-offset": [0.5, 0.2],
         "text-size": 13,
@@ -1147,12 +1111,8 @@
         "icon-image": ["step", ["zoom"], "circle-11", 9, ""],
         "icon-size": 0.4,
         "text-anchor": ["step", ["zoom"], "left", 8, "center"],
-        "text-field": [
-          "coalesce",
-          ["get", "name:ko"],
-          ["concat", ["get", "name"], "\n", ["get", "name_en"]]
-        ],
-        "text-font": ["Noto Sans Regular"],
+        "text-field": "$textFieldKoreanName",
+        "text-font": "$textFontRegular",
         "text-justify": "left",
         "text-offset": [0.5, 0.2],
         "text-size": 15,
@@ -1183,12 +1143,8 @@
         "icon-image": ["step", ["zoom"], "circle-11", 9, ""],
         "icon-size": 0.4,
         "text-anchor": ["step", ["zoom"], "left", 8, "center"],
-        "text-field": [
-          "coalesce",
-          ["get", "name:ko"],
-          ["concat", ["get", "name"], "\n", ["get", "name_en"]]
-        ],
-        "text-font": ["Noto Sans Regular"],
+        "text-field": "$textFieldKoreanName",
+        "text-font": "$textFontRegular",
         "text-justify": "left",
         "text-offset": [0.5, 0.2],
         "text-size": 15,
@@ -1219,12 +1175,8 @@
         "icon-image": ["step", ["zoom"], "circle-11", 9, ""],
         "icon-size": 0.4,
         "text-anchor": ["step", ["zoom"], "left", 8, "center"],
-        "text-field": [
-          "coalesce",
-          ["get", "name:ko"],
-          ["concat", ["get", "name"], "\n", ["get", "name_en"]]
-        ],
-        "text-font": ["Noto Sans Regular"],
+        "text-field": "$textFieldKoreanName",
+        "text-font": "$textFontRegular",
         "text-justify": "left",
         "text-offset": [0.5, 0.2],
         "text-size": 14,
@@ -1251,8 +1203,8 @@
         ["==", ["get", "class"], "state"]
       ],
       "layout": {
-        "text-field": ["get", "name:ko"],
-        "text-font": ["Noto Sans Regular"],
+        "text-field": "$textFieldKoreanOnly",
+        "text-font": "$textFontRegular",
         "text-size": 15,
         "text-transform": "uppercase"
       },
@@ -1276,13 +1228,8 @@
         ["!", ["has", "iso_a2"]]
       ],
       "layout": {
-        "text-field": [
-          "case",
-          ["has", "name:nonlatin"],
-          ["concat", ["get", "name:latin"], "\n", ["get", "name:nonlatin"]],
-          ["coalesce", ["get", "name_en"], ["get", "name"]]
-        ],
-        "text-font": ["Noto Sans Regular"],
+        "text-field": "$textFieldInternationalName",
+        "text-font": "$textFontRegular",
         "text-size": ["interpolate", ["linear"], ["zoom"], 0, 9, 1, 11],
         "text-transform": "uppercase"
       },
@@ -1306,8 +1253,8 @@
         ["has", "iso_a2"]
       ],
       "layout": {
-        "text-field": ["get", "name:ko"],
-        "text-font": ["Noto Sans bold"],
+        "text-field": "$textFieldKoreanOnly",
+        "text-font": "$textFontBoldLowercase",
         "text-size": ["interpolate", ["linear"], ["zoom"], 0, 14, 6, 16],
         "text-transform": "uppercase"
       },
@@ -1332,8 +1279,8 @@
       ],
       "layout": {
         "text-anchor": "center",
-        "text-field": ["get", "name:ko"],
-        "text-font": ["Noto Sans bold"],
+        "text-field": "$textFieldKoreanOnly",
+        "text-font": "$textFontBoldLowercase",
         "text-size": [
           "interpolate",
           ["exponential", 1.4],
