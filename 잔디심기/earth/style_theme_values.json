@@ -4,7 +4,7 @@
     "textFontBold": ["Noto Sans Bold"],
     "textFontBoldItalic": ["Noto Sans Bold Italic"],
     "textFontBoldLowercase": ["Noto Sans bold"],
-    "textFielfd": [
+    "textField": [
       "case",
       ["has", "name:ko"],
       ["get", "name:ko"],
@@ -12,15 +12,15 @@
         "all",
         ["has", "name"],
         ["has", "name_en"],
-        ["!=", ["get", "name"], ["get", "name_en"]]
+        ["!=", ["get", "name_en"], ["get", "name"]]
       ],
-      ["concat", ["get", "name"], "\n", ["get", "name_en"]],
-      ["coalesce", ["get", "name"], ["get", "name_en"]]
+      ["concat", ["get", "name_en"], "\n", ["get", "name"]],
+      ["coalesce", ["get", "name_en"], ["get", "name"]]
     ],
     "textFieldKoreanName": [
       "coalesce",
       ["get", "name:ko"],
-      ["concat", ["get", "name"], "\n", ["get", "name_en"]]
+      ["concat", ["get", "name_en"], "\n", ["get", "name"]]
     ],
     "textFieldInternationalName": [
       "case",
@@ -32,17 +32,18 @@
     "mountainIconId": "mountain-peak-icon"
   },
   "dark": {
-    "background": "rgb(27 ,27 ,29)",
-    "water": "rgba(10, 10, 10, 1)",
+    "sky": "#05070D",
+    "background": "#1B1B1D",
+    "water": "#0A0A0A",
     "iceShelf": "rgb(12,12,12)",
     "glacier": "hsl(0,1%,2%)",
     "residential": "hsl(0,2%,5%)",
-    "wood": "rgba(165, 214, 167, 0.05)",
+    "wood": "#222524",
     "park": "rgba(165, 214, 167, 0.05)",
     "waterway": "rgb(12,12,12)",
-    "waterLabel": "rgba(255,255,255,0.25)",
-    "waterLabelHalo": "hsl(0,0%,27%)",
-    "building": "rgb(10,10,10)",
+    "waterLabel": "#455A64",
+    "waterLabelHalo": "#000000",
+    "building": "#0f0f0f",
     "taxiway": "#181818",
     "runwayCasing": "rgba(60,60,60,0.8)",
     "aeroway": "#000",
@@ -60,10 +61,9 @@
     "railDash": "rgb(12,12,12)",
     "ferry": "rgb(45, 52, 58)",
     "highwayLabel": "rgba(128, 128, 128, 1)",
-    "highwayLabelHalo": "rgba(0, 0, 0, 1)",
-    "motorwayLabel": "hsl(0,0%,37%)",
-    "stateBoundary": "#9E9E9E71",
-    "countryBoundary": "#C9C8C871",
+    "highwayLabelHalo": "#000000",
+    "stateBoundary": "#616161",
+    "countryBoundary": "#757575",
     "contour": "#777",
     "mountainLabel": "#689268",
     "mountainHalo": "#0c0c0c",
@@ -72,15 +72,16 @@
     "placeLabelHalo": "rgba(0,0,0,0.7)"
   },
   "light": {
-    "background": "rgb(242,243,240)",
+    "sky": "#aac5cf",
+    "background": "#F0F3F2",
     "water": "#d2e7ea",
     "iceShelf": "hsl(0,0%,98%)",
     "glacier": "hsl(0,0%,98%)",
     "residential": "rgb(234, 234, 230)",
-    "wood": "rgba(76, 175, 80, 0.1)",
-    "park": "rgba(76, 175, 80, 0.15)",
+    "wood": "#e0ece1",
+    "park": "#4CAF5026",
     "waterway": "rgb(194, 200, 202)",
-    "waterLabel": "#495e91",
+    "waterLabel": "#93B3D1",
     "waterLabelHalo": "#ffffff",
     "building": "rgb(234,234,234)",
     "taxiway": "hsl(195,17%,78%)",
@@ -98,10 +99,9 @@
     "motorwaySubtle": "rgb(234, 234, 229)",
     "rail": "rgb(219, 219, 218)",
     "railDash": "rgb(213, 213, 213)",
-    "ferry": "#95B5FA",
+    "ferry": "#aac5cf",
     "highwayLabel": "#666",
     "highwayLabelHalo": "#ffffff",
-    "motorwayLabel": "#333",
     "stateBoundary": "hsl(30,0%,62%)",
     "countryBoundary": "hsl(0,0%,70%)",
     "contour": "#777",

@@ -231,7 +231,8 @@ body.alt #gpx-list-container li.search-result .pace .main {
         color: #a6a6a6;
     }
 
-    .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+    .maplibregl-ctrl-group button .maplibregl-ctrl-icon,
+    .maplibregl-ctrl-attrib-button {
         filter: invert(.75);
     }
 

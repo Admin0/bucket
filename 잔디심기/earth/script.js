@@ -35,22 +35,40 @@ async function loadThemedFreeStyle(theme) {
     const resolvedValues = { ...values.system, ...themeValues };
 
     function resolveTokens(value, tokenPath = new Set()) {
-        if (typeof value === "string" && value.startsWith("$")) {
+        if (
+            typeof value === "string" &&
+            value.startsWith("$") &&
+            value !== "$type"
+        ) {
             const token = value.slice(1);
+
             if (!Object.prototype.hasOwnProperty.call(resolvedValues, token)) {
                 throw new Error(`Missing value token "${token}" in ${styleValueFile}.`);
             }
+
             if (tokenPath.has(token)) {
                 throw new Error(`Circular value token "${token}" in ${styleValueFile}.`);
             }
+
             const nextTokenPath = new Set(tokenPath);
             nextTokenPath.add(token);
+
             return resolveTokens(resolvedValues[token], nextTokenPath);
         }
-        if (Array.isArray(value)) return value.map(item => resolveTokens(item, tokenPath));
-        if (value && typeof value === "object") {
-            return Object.fromEntries(Object.entries(value).map(([key, nestedValue]) => [key, resolveTokens(nestedValue, tokenPath)]));
+
+        if (Array.isArray(value)) {
+            return value.map(item => resolveTokens(item, tokenPath));
         }
+
+        if (value && typeof value === "object") {
+            return Object.fromEntries(
+                Object.entries(value).map(([key, nestedValue]) => [
+                    key,
+                    resolveTokens(nestedValue, tokenPath)
+                ])
+            );
+        }
+
         return value;
     }
 
@@ -152,8 +170,6 @@ class EarthControl {
         .addControl(new maplibregl.NavigationControl({ visualizePitch: true, showZoom: true, showCompass: true }), 'bottom-right')
         .addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, showUserHeading: true }), 'bottom-right');
 
-    // window.mapInstance = map;
-
     let freeStyleFallbackStarted = false;
     map.on("error", ({ error }) => {
         if (useFreeService || freeStyleFallbackStarted) return;
@@ -254,7 +270,7 @@ class EarthControl {
         }
 
         // const layerinsertBefore = useFreeService ? "label-address-housenumber" : "Country border";
-        const layerinsertBefore = useFreeService ? "place_other" : "Country border";
+        const layerinsertBefore = useFreeService ? "boundary_state" : "Country border";
         // console.log("Layer insert before:", map.getStyle().layers);
         const lineLayout = { "line-join": "round", "line-cap": "round" };
         const normalColors = { start: "#00ff80", end: "#004D40", searchStart: "#F98D00", searchEnd: "#ff1744", border: "rgba(255, 255, 255, 1)", base: "#00b264" };
@@ -464,6 +480,14 @@ class EarthControl {
 
     map.on("load", () => {
         map.setProjection({ type: "globe" });
+        map.getCanvas().style.backgroundColor = themeValues.sky;
+
+        map.setSky({
+            "sky-color": themeValues.sky,
+            "sky-horizon-blend": 0.3,
+            "horizon-color": "#87CEEB",
+        });
+
         loadGpxData();
         if (hermes && typeof hermes.gpx?.init === "function") hermes.gpx.init(map);
 
@@ -475,10 +499,10 @@ class EarthControl {
 
     });
 
-    map.on("click", (e) => {
-        const features = map.queryRenderedFeatures(e.point, {});
-        console.log(features.map(f => f.properties));
-    });
+    // map.on("click", (e) => {
+    //     const features = map.queryRenderedFeatures(e.point, {});
+    //     console.log(features.map(f => f.properties));
+    // });
 
-    map.on("zoom", () => console.log(map.getZoom().toFixed(1)));
+    // map.on("zoom", () => console.log(map.getZoom().toFixed(1)));
 })();
