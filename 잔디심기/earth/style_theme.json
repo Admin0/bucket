@@ -28,7 +28,16 @@
       ]
     }
   },
-  "sprite": "https://tiles.openfreemap.org/sprites/ofm_f384/ofm",
+  "sprite": [
+    {
+      "id": "default",
+      "url": "https://tiles.openfreemap.org/sprites/ofm_f384/ofm"
+    },
+    {
+      "id": "mountain",
+      "url": "./map-sprites/sprite"
+    }
+  ],
   "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
   "layers": [
     {
@@ -54,7 +63,8 @@
         "fill-translate": {
           "stops": [
             [6, [0, 2.5]],
-            [12, [0, 5]]
+            [10, [0, 5]],
+            [14, [0, 2.5]]
           ]
         },
         "fill-translate-anchor": "viewport"
@@ -190,7 +200,7 @@
       "paint": {
         "fill-antialias": true,
         "fill-color": "$building",
-        "fill-outline-color": "$background"
+        "fill-outline-color": "$highwayLabelHalo"
       }
     },
     {
@@ -912,7 +922,7 @@
       "type": "line",
       "source": "openmaptiles",
       "source-layer": "boundary",
-      "minzoom": 10,
+      "minzoom": 9,
       "filter": [
         "all",
         ["==", ["get", "admin_level"], 6],
@@ -1082,6 +1092,7 @@
         "text-padding": 2,
         "icon-image": "$mountainIconId",
         "icon-anchor": "bottom",
+        "icon-offset": [0, 3],
         "icon-allow-overlap": false,
         "icon-size": 1,
         "text-anchor": "top",
@@ -1090,7 +1101,10 @@
       "paint": {
         "text-color": "$mountainLabel",
         "text-halo-color": "$mountainHalo",
-        "text-halo-width": 1.5
+        "text-halo-width": 1.5,
+        "icon-color": "$mountainLabel",
+        "icon-halo-color": "$mountainHalo",
+        "icon-halo-width": 1.5
       }
     },
     {
@@ -1188,12 +1202,12 @@
       "type": "symbol",
       "source": "openmaptiles",
       "source-layer": "place",
-      "minzoom": 10,
+      "minzoom": 11,
       "maxzoom": 24,
       "filter": [
         "all",
         ["match", ["geometry-type"], ["MultiPoint", "Point"], true, false],
-        ["==", ["get", "class"], "town"]
+        ["match", ["get", "class"], ["town", "quarter"], true, false]
       ],
       "layout": {
         "icon-image": ["step", ["zoom"], "circle-11", 9, ""],
@@ -1219,13 +1233,13 @@
       "type": "symbol",
       "source": "openmaptiles",
       "source-layer": "place",
-      "minzoom": 7,
-      "maxzoom": 14,
+      "minzoom": 9,
+      "maxzoom": 16,
       "filter": [
         "all",
         ["match", ["geometry-type"], ["MultiPoint", "Point"], true, false],
-        ["==", ["get", "class"], "city"],
-        [">", ["get", "rank"], 3]
+        [">", ["get", "rank"], 3],
+        ["match", ["get", "class"], ["city", "island"], true, false]
       ],
       "layout": {
         "icon-image": ["step", ["zoom"], "circle-11", 9, ""],
@@ -1251,7 +1265,7 @@
       "type": "symbol",
       "source": "openmaptiles",
       "source-layer": "place",
-      "minzoom": 5,
+      "minzoom": 7,
       "maxzoom": 12,
       "filter": [
         "all",
@@ -1267,7 +1281,7 @@
         "text-font": "$textFontRegular",
         "text-justify": "left",
         "text-offset": [0.5, 0.2],
-        "text-size": 14,
+        "text-size": 16,
         "text-transform": "uppercase"
       },
       "paint": {
@@ -1288,12 +1302,12 @@
       "filter": [
         "all",
         ["match", ["geometry-type"], ["MultiPoint", "Point"], true, false],
-        ["==", ["get", "class"], "state"]
+        ["match", ["get", "class"], ["state", "province", "region"], true, false]
       ],
       "layout": {
         "text-field": "$textField",
         "text-font": "$textFontRegular",
-        "text-size": 16,
+        "text-size": ["interpolate", ["linear"], ["zoom"], 8, 16, 10, 20],
         "text-transform": "uppercase"
       },
       "paint": {
@@ -1317,7 +1331,7 @@
       ],
       "layout": {
         "text-field": "$textField",
-        "text-font": "$textFontRegular",
+        "text-font": "$textFontBoldItalic",
         "text-size": ["interpolate", ["linear"], ["zoom"], 0, 9, 1, 11],
         "text-transform": "uppercase"
       },
@@ -1342,12 +1356,12 @@
       ],
       "layout": {
         "text-field": "$textField",
-        "text-font": "$textFontBoldLowercase",
+        "text-font": "$textFontBoldItalic",
         "text-size": ["interpolate", ["linear"], ["zoom"], 0, 14, 6, 16],
         "text-transform": "uppercase"
       },
       "paint": {
-        "text-color": "$placeLabelStrong",
+        "text-color": "$placeLabel",
         "text-halo-color": "$placeLabelHalo",
         "text-halo-width": 1.4
       }
@@ -1367,8 +1381,8 @@
       ],
       "layout": {
         "text-anchor": "center",
-        "text-field": "$textFieldKoreanOnly",
-        "text-font": "$textFontBoldLowercase",
+        "text-field": "$textField",
+        "text-font": "$textFontBoldItalic",
         "text-size": [
           "interpolate",
           ["exponential", 1.4],

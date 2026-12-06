@@ -1,7 +1,6 @@
 import * as maplibregl from 'https://unpkg.com/maplibre-gl@6.19.0/dist/maplibre-gl.mjs';
 import { gpx } from './script_gpx.js';
 import { initializeTooltips, settingsTerraium, settingsRouteDesign, settingsRouteSearch } from './script_sub.js';
-import { addMountainPeakIcon } from './style_theme_icons.js';
 
 // 전역 'hermes' 객체 초기화
 const hermes = { gpx, initializeTooltips, settingsTerraium, settingsRouteDesign, settingsRouteSearch };
@@ -72,7 +71,14 @@ async function loadThemedFreeStyle(theme) {
         return value;
     }
 
-    return { style: resolveTokens(style), values: resolvedValues };
+    const resolvedStyle = resolveTokens(style);
+    const styleUrl = new URL(styleThemeFile, document.baseURI);
+    resolvedStyle.sprite = resolvedStyle.sprite.map(sprite => ({
+        ...sprite,
+        url: new URL(sprite.url, styleUrl).href
+    }));
+
+    return { style: resolvedStyle, values: resolvedValues };
 }
 
 class EarthControl {
@@ -264,10 +270,6 @@ class EarthControl {
     function addSourcesAndLayers() {
         if (!map.getSource("gpx-lines-source")) map.addSource("gpx-lines-source", { type: "geojson", data: { type: "FeatureCollection", features: [] }, lineMetrics: true });
         if (!map.getSource("gpx-points-source")) map.addSource("gpx-points-source", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
-
-        if (useFreeService) {
-            addMountainPeakIcon(map, themeValues.mountainIconId, themeValues.mountainLabel, themeValues.mountainHalo);
-        }
 
         // const layerinsertBefore = useFreeService ? "label-address-housenumber" : "Country border";
         const layerinsertBefore = useFreeService ? "boundary_state" : "Country border";

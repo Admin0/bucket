@@ -3,7 +3,6 @@
     "textFontRegular": ["Noto Sans Regular"],
     "textFontBold": ["Noto Sans Bold"],
     "textFontBoldItalic": ["Noto Sans Bold Italic"],
-    "textFontBoldLowercase": ["Noto Sans bold"],
     "textField": [
       "case",
       ["has", "name:ko"],
@@ -29,14 +28,14 @@
       ["coalesce", ["get", "name_en"], ["get", "name"]]
     ],
     "textFieldKoreanOnly": ["get", "name:ko"],
-    "mountainIconId": "mountain-peak-icon"
+    "mountainIconId": "mountain:mountain-peak-icon"
   },
   "dark": {
-    "sky": "#05070D",
+    "sky": "#030303",
     "background": "#1B1B1D",
     "water": "#0A0A0A",
-    "iceShelf": "rgb(12,12,12)",
-    "glacier": "hsl(0,1%,2%)",
+    "iceShelf": "#616161",
+    "glacier": "#616161",
     "residential": "hsl(0,2%,5%)",
     "wood": "#222524",
     "park": "rgba(165, 214, 167, 0.05)",
@@ -50,7 +49,7 @@
     "runway": "#000",
     "pierFill": "rgb(12,12,12)",
     "pierLine": "rgb(12,12,12)",
-    "path": "rgba(90, 28, 28, 1)",
+    "path": "#7E4040",
     "minorRoad": "rgba(10, 10, 10, 1)",
     "majorRoadCasing": "rgba(50, 50, 50, 1)",
     "majorRoad": "rgba(10, 10, 10, 1)",
