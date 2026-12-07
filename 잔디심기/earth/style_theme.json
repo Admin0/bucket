@@ -75,7 +75,7 @@
       "type": "fill",
       "source": "openmaptiles",
       "source-layer": "landcover",
-      "maxzoom": 8,
+      "filter": ["all", ["==", "class", "ice_shelf"]],
       "paint": { "fill-color": "$iceShelf", "fill-opacity": 0.7 }
     },
     {
@@ -83,18 +83,26 @@
       "type": "fill",
       "source": "openmaptiles",
       "source-layer": "landcover",
-      "maxzoom": 8,
+      "filter": ["all", ["==", "class", "glacier"]],
       "paint": {
         "fill-color": "$glacier",
         "fill-opacity": ["interpolate", ["linear"], ["zoom"], 0, 1, 8, 0.5]
       }
     },
     {
+      "id": "landuse_farmland",
+      "type": "fill",
+      "source": "openmaptiles",
+      "source-layer": "landcover",
+      "filter": ["all", ["==", "class", "farmland"]],
+      "paint": { "fill-color": "$grass" }
+    },
+    {
       "id": "landuse_residential",
       "type": "fill",
       "source": "openmaptiles",
       "source-layer": "landuse",
-      "maxzoom": 9,
+      "filter": ["all", ["==", "class", "residential"]],
       "paint": { "fill-color": "$residential", "fill-opacity": 0.4 }
     },
     {
@@ -102,7 +110,7 @@
       "type": "fill",
       "source": "openmaptiles",
       "source-layer": "landcover",
-      "filter": ["all", ["==", "class", "wood"]],
+      "filter": ["match", ["get", "class"], ["wood", "grass"], true, false],
       "paint": {
         "fill-color": "$wood"
       }
@@ -1108,35 +1116,29 @@
       }
     },
     {
-      "id": "place_other",
+      "id": "place_poi",
       "type": "symbol",
       "source": "openmaptiles",
-      "source-layer": "place",
-      "maxzoom": 14,
+      "source-layer": "poi",
+      "minzoom": 12,
       "filter": [
         "all",
         ["match", ["geometry-type"], ["MultiPoint", "Point"], true, false],
-        [
-          "match",
-          ["get", "class"],
-          ["hamlet", "isolated_dwelling", "neighbourhood"],
-          true,
-          false
-        ]
+        ["match", ["get", "class"], ["sports_centre", "park"], true, false],
+        ["any", [">=", ["zoom"], 15.5], ["<=", ["get", "rank"], 2]]
       ],
       "layout": {
         "text-anchor": "center",
-        "text-field": "$textFieldInternationalName",
+        "text-field": "$textField",
         "text-font": "$textFontRegular",
         "text-justify": "center",
         "text-offset": [0.5, 0],
-        "text-size": 10,
-        "text-transform": "uppercase"
+        "text-size": 12
       },
       "paint": {
-        "text-color": "$placeLabelStrong",
+        "text-color": "$mountainLabel",
         "text-halo-blur": 1,
-        "text-halo-color": "$placeLabelHalo",
+        "text-halo-color": "$mountainHalo",
         "text-halo-width": 1
       }
     },
@@ -1302,7 +1304,13 @@
       "filter": [
         "all",
         ["match", ["geometry-type"], ["MultiPoint", "Point"], true, false],
-        ["match", ["get", "class"], ["state", "province", "region"], true, false]
+        [
+          "match",
+          ["get", "class"],
+          ["state", "province", "region"],
+          true,
+          false
+        ]
       ],
       "layout": {
         "text-field": "$textField",
