@@ -163,9 +163,11 @@ class EarthControl {
         const demSource = new mlcontour.DemSource({ url: "https://tiles.mapterhorn.com/{z}/{x}/{y}.webp", encoding: "terrarium", worker: true, cacheSize: 100, timeoutMs: 10_000 });
         demSource.setupMaplibre(maplibregl);
     }
+    const mountainSpriteUrl = new URL("./map-sprites/sprite", new URL(styleThemeFile, document.baseURI)).href;
     const map = new maplibregl.Map({
         container: "map",
         style: initialStyleUrl,
+        transformRequest: (url) => ({ url: url.startsWith(`${mountainSpriteUrl}@2x.`) ? url.replace("@2x.", ".") : url }),
         center: [127.5, 36],
         zoom: 8,
         maxZoom: 20,
