@@ -133,23 +133,9 @@ class EarthControl {
 (async () => {
     let currentStyle = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
     const savedFreeService = localStorage.getItem(freeServiceStorageKey);
-    let useFreeService = savedFreeService === null ? undefined : savedFreeService === "true";
+    const useFreeService = savedFreeService === null ? true : savedFreeService === "true";
 
-    if (useFreeService === undefined) {
-        const styleUrlToCheck = currentStyle === "light" ? style_maptilerlight : style_maptilerdark;
-        try {
-            const response = await fetch(styleUrlToCheck, { method: 'HEAD' });
-            useFreeService = !response.ok;
-            if (useFreeService) {
-                console.warn("Custom MapTiler style not found. Falling back to free service.");
-            }
-        } catch (error) {
-            console.warn("Could not check for custom MapTiler style, falling back to free service.", error);
-            useFreeService = true;
-        }
-    }
-
-    // All original code is now placed after the async check to ensure `useFreeService` is correctly set.
+    // Load the selected style before creating the map.
     let initialStyleUrl;
     let themeValues;
     if (useFreeService) {
@@ -484,13 +470,14 @@ class EarthControl {
 
     map.on("load", () => {
         map.setProjection({ type: "globe" });
-        map.getCanvas().style.backgroundColor = themeValues.sky;
-
-        map.setSky({
-            "sky-color": themeValues.sky,
-            "sky-horizon-blend": 0.3,
-            "horizon-color": "#87CEEB",
-        });
+        if (useFreeService) {
+            map.getCanvas().style.backgroundColor = themeValues.sky;
+            map.setSky({
+                "sky-color": themeValues.sky,
+                "sky-horizon-blend": 0.3,
+                "horizon-color": "#87CEEB",
+            });
+        }
 
         loadGpxData();
         if (hermes && typeof hermes.gpx?.init === "function") hermes.gpx.init(map);

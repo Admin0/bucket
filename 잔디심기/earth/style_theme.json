@@ -212,6 +212,28 @@
       }
     },
     {
+      "id": "aeroway-taxiway-casing",
+      "type": "line",
+      "source": "openmaptiles",
+      "source-layer": "aeroway",
+      "minzoom": 11,
+      "filter": ["match", ["get", "class"], ["taxiway"], true, false],
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": {
+        "line-color": "$runwayCasing",
+        "line-opacity": 1,
+        "line-width": [
+          "interpolate",
+          ["exponential", 1.5],
+          ["zoom"],
+          13,
+          2.8,
+          20,
+          21
+        ]
+      }
+    },
+    {
       "id": "aeroway-taxiway",
       "type": "line",
       "source": "openmaptiles",
@@ -220,7 +242,7 @@
       "filter": ["match", ["get", "class"], ["taxiway"], true, false],
       "layout": { "line-cap": "round", "line-join": "round" },
       "paint": {
-        "line-color": "$taxiway",
+        "line-color": "$aeroway",
         "line-opacity": 1,
         "line-width": [
           "interpolate",
@@ -646,102 +668,6 @@
       }
     },
     {
-      "id": "railway_transit",
-      "type": "line",
-      "source": "openmaptiles",
-      "source-layer": "transportation",
-      "minzoom": 16,
-      "filter": [
-        "all",
-        [
-          "match",
-          ["geometry-type"],
-          ["LineString", "MultiLineString"],
-          true,
-          false
-        ],
-        [
-          "all",
-          ["==", ["get", "class"], "transit"],
-          ["match", ["get", "brunnel"], ["tunnel"], false, true]
-        ]
-      ],
-      "layout": { "line-join": "round" },
-      "paint": { "line-color": "$rail", "line-width": 3 }
-    },
-    {
-      "id": "railway_transit_dashline",
-      "type": "line",
-      "source": "openmaptiles",
-      "source-layer": "transportation",
-      "minzoom": 16,
-      "filter": [
-        "all",
-        [
-          "match",
-          ["geometry-type"],
-          ["LineString", "MultiLineString"],
-          true,
-          false
-        ],
-        [
-          "all",
-          ["==", ["get", "class"], "transit"],
-          ["match", ["get", "brunnel"], ["tunnel"], false, true]
-        ]
-      ],
-      "layout": { "line-join": "round" },
-      "paint": {
-        "line-color": "$railDash",
-        "line-dasharray": [3, 3],
-        "line-width": 2
-      }
-    },
-    {
-      "id": "railway_minor",
-      "type": "line",
-      "source": "openmaptiles",
-      "source-layer": "transportation",
-      "minzoom": 16,
-      "filter": [
-        "all",
-        [
-          "match",
-          ["geometry-type"],
-          ["LineString", "MultiLineString"],
-          true,
-          false
-        ],
-        ["all", ["==", ["get", "class"], "rail"], ["has", "service"]]
-      ],
-      "layout": { "line-join": "round" },
-      "paint": { "line-color": "$rail", "line-width": 3 }
-    },
-    {
-      "id": "railway_minor_dashline",
-      "type": "line",
-      "source": "openmaptiles",
-      "source-layer": "transportation",
-      "minzoom": 16,
-      "filter": [
-        "all",
-        [
-          "match",
-          ["geometry-type"],
-          ["LineString", "MultiLineString"],
-          true,
-          false
-        ],
-        ["all", ["==", ["get", "class"], "rail"], ["has", "service"]]
-      ],
-      "layout": { "line-join": "round" },
-      "paint": {
-        "line-color": "$railDash",
-        "line-dasharray": [3, 3],
-        "line-width": 2
-      }
-    },
-    {
       "id": "railway",
       "type": "line",
       "source": "openmaptiles",
@@ -756,8 +682,7 @@
           true,
           false
         ],
-        ["==", ["get", "class"], "rail"],
-        ["!", ["has", "service"]]
+        ["==", ["get", "class"], "rail"]
       ],
       "layout": { "line-join": "round" },
       "paint": {
@@ -781,15 +706,8 @@
       "minzoom": 9,
       "filter": [
         "all",
-        [
-          "match",
-          ["geometry-type"],
-          ["LineString", "MultiLineString"],
-          true,
-          false
-        ],
         ["==", ["get", "class"], "rail"],
-        ["!", ["has", "service"]]
+        ["!=", ["get", "brunnel"], "tunnel"]
       ],
       "layout": { "line-join": "round" },
       "paint": {
