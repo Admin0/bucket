@@ -1,6 +1,7 @@
 import * as maplibregl from 'https://unpkg.com/maplibre-gl@6.19.0/dist/maplibre-gl.mjs';
 import { gpx } from './script_gpx.js';
 import { initializeTooltips, settingsTerraium, settingsRouteDesign, settingsRouteSearch } from './script_sub.js';
+import { RouteMakerControl } from './script_routemaker.js';
 
 // 전역 'hermes' 객체 초기화
 const hermes = { gpx, initializeTooltips, settingsTerraium, settingsRouteDesign, settingsRouteSearch };
@@ -162,7 +163,28 @@ class EarthControl {
     })
         .addControl(new EarthControl(useFreeService), 'bottom-right')
         .addControl(new maplibregl.NavigationControl({ visualizePitch: true, showZoom: true, showCompass: true }), 'bottom-right')
-        .addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, showUserHeading: true }), 'bottom-right');
+        .addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, showUserHeading: true }), 'bottom-right')
+        .addControl(new RouteMakerControl(), 'bottom-right');
+
+    async function centerOnGrantedLocation() {
+        if (!navigator.geolocation || !navigator.permissions?.query) return;
+
+        let permission;
+        try {
+            permission = await navigator.permissions.query({ name: "geolocation" });
+        } catch (error) {
+            console.warn("현재 위치 권한 상태를 확인하지 못했습니다:", error);
+            return;
+        }
+
+        if (permission.state !== "granted") return;
+
+        navigator.geolocation.getCurrentPosition(
+            ({ coords }) => map.setCenter([coords.longitude, coords.latitude]),
+            error => console.warn("현재 위치를 가져오지 못했습니다:", error),
+            { maximumAge: 0, timeout: 10_000 }
+        );
+    }
 
     let freeStyleFallbackStarted = false;
     map.on("error", ({ error }) => {
@@ -470,6 +492,7 @@ class EarthControl {
 
     map.on("load", () => {
         map.setProjection({ type: "globe" });
+        centerOnGrantedLocation();
         if (useFreeService) {
             map.getCanvas().style.backgroundColor = themeValues.sky;
             map.setSky({

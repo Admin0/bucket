@@ -112,6 +112,34 @@ map::selection,
     align-items: center;
 }
 
+#map.route-maker-active::before {
+    content: "";
+    position: absolute;
+    border: 3px dashed #fc5200;
+    background: rgba(252, 82, 0, 0.025);
+    box-sizing: border-box;
+    pointer-events: none;
+    z-index: 1;
+}
+
+#map.route-maker-active::after {
+    content: "경로 생성 모드 · Q 키로 종료";
+    position: absolute;
+    top: 7em;
+    left: calc(50% + 450px/2);
+    transform: translateX(-50%);
+    padding: 6px 12px;
+    border-radius: 16px;
+    background: #fc5200;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    white-space: nowrap;
+    pointer-events: none;
+    z-index: 2;
+    transition: 0.5s;
+}
+
 body:not(.alt) #gpx-list-container li.search-result .distance .replace,
 body.alt #gpx-list-container li.search-result .distance .main,
 body:not(.alt) #gpx-list-container li.search-result .pace .replace,
@@ -178,6 +206,166 @@ body.alt #gpx-list-container li.search-result .pace .main {
 
 #route-detail input {
     margin-left: .5em;
+}
+
+.route-maker-control {
+    position: relative;
+}
+
+#gpx-list-container.route-maker-open {
+    display: flex;
+}
+
+.route-maker-toggle .material-symbols-outlined {
+    font-size: 22px;
+}
+
+.route-maker-toggle.active {
+    background: color-mix(in oklab, #fc5200, white 90%);
+    color: #fc5200;
+}
+
+.route-maker-toggle.active .material-symbols-outlined {
+    font-variation-settings: "FILL" 1;
+}
+
+#gpx-list-container .route-maker-panel {
+    overflow: visible;
+    flex-grow: 0;
+}
+
+#gpx-list-container .route-maker-panel[hidden] {
+    display: none;
+}
+
+#gpx-list-container .route-maker-header,
+#gpx-list-container .route-maker-profile,
+#gpx-list-container .route-maker-actions {
+    display: flex;
+    flex-direction: row;
+    gap: 8px;
+}
+
+.route-maker-header {
+    justify-content: flex-start;
+}
+
+.route-maker-powered {
+    margin-left: auto;
+    color: color-mix(in oklab, var(--color--track-text), transparent 35%);
+    font-size: 0.75em;
+    white-space: nowrap;
+}
+
+.route-maker-actions button {
+    border: 1px solid var(--color--track-border, #ccc);
+    border-radius: 4px;
+    padding: 5px 8px;
+    background: var(--color--track, #fff);
+    color: inherit;
+    cursor: pointer;
+}
+
+.route-maker-actions button:disabled {
+    cursor: default;
+    opacity: 0.5;
+}
+
+.route-maker-profile {
+    justify-content: space-between;
+    margin: -0.5em 0;
+}
+
+.route-maker-profile select {
+    max-width: 62%;
+    padding: 4px;
+    color: inherit;
+    background: var(--color--track, #fff);
+    border-radius: .25em;
+    border: 1px solid var(--color--track-border, #ccc);
+}
+
+.route-maker-summary {
+    font-weight: 700;
+}
+
+.route-maker-status {
+    min-height: 1.2em;
+    /* color: #39734a; */
+    color: var(--color--workout-walk);
+}
+
+.route-maker-status.error {
+    color: #c62828;
+}
+
+.route-maker-actions {
+    flex-wrap: wrap;
+}
+
+.route-maker-actions [data-action="export"] {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border-color: #fc5200;
+    background: #fc5200;
+    color: #fff;
+    font-weight: 700;
+    margin-left: auto;
+}
+
+.route-maker-actions [data-action="export"]:hover:not(:disabled) {
+    background: #e84b00;
+}
+
+.route-maker-actions [data-action="export"] .material-symbols-outlined {
+    font-size: 18px;
+}
+
+.route-maker-context-menu {
+    position: absolute;
+    z-index: 20;
+    display: flex;
+    min-width: 168px;
+    flex-direction: column;
+    padding: 4px;
+    border: 1px solid var(--color--track-border, #ccc);
+    border-radius: 6px;
+    background: var(--color--track, #fff);
+    color: var(--color--track-text, #222);
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.25);
+    font-size: 1rem;
+}
+
+.route-maker-context-menu[hidden] {
+    display: none;
+}
+
+.route-maker-context-menu button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: 0;
+    border-radius: 4px;
+    padding: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.route-maker-context-menu button:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--color--track-border), transparent 50%);
+}
+
+.route-maker-context-menu button:disabled {
+    cursor: default;
+    opacity: 0.5;
+}
+
+.route-maker-context-menu .material-symbols-outlined {
+    font-size: 20px;
 }
 
 /* ========================================

@@ -7,16 +7,32 @@ export const initializeTooltips = function (map) {
     if (tooltipsInitialized) return; // 중복 초기화 방지
     const tooltipEl = document.getElementById("tooltip");
     if (!tooltipEl) return;
+    let hideTimer = null;
+
+    function deferTooltipCleanup() {
+        clearTimeout(hideTimer);
+        hideTimer = window.setTimeout(() => {
+            hideTimer = null;
+            if (tooltipEl.classList.contains("on") || tooltipEl.classList.contains("route-maker")) return;
+
+            tooltipEl.classList.remove("is-hiding", "generic", "fixedTop", "searched");
+            tooltipEl.style.left = "";
+            tooltipEl.style.top = "";
+        }, 220);
+    }
 
     // 1. 일반 'title' 속성 툴팁 처리
     document.body.addEventListener("mouseover", (e) => {
         const target = e.target.closest("[title]");
 
         if (target && !target.closest(".day-cell, .marker, [data-record-id]")) {
+            clearTimeout(hideTimer);
+            hideTimer = null;
             target.dataset.genericTooltip = target.title;
             target.removeAttribute("title");
 
             tooltipEl.innerHTML = `<div class="tooltip-comment">${target.dataset.genericTooltip}</div>`;
+            tooltipEl.classList.remove("is-hiding");
             tooltipEl.classList.add("on", "generic");
         }
     }, { passive: true });
@@ -32,9 +48,9 @@ export const initializeTooltips = function (map) {
         target.removeAttribute("data-generic-tooltip");
 
         if (tooltipEl.classList.contains("generic")) {
-            tooltipEl.classList.remove("on", "generic", "fixedTop", "searched");
-            tooltipEl.style.top = "";
-            tooltipEl.style.left = "";
+            tooltipEl.classList.remove("on");
+            tooltipEl.classList.add("is-hiding");
+            deferTooltipCleanup();
         }
     }, { passive: true });
 
@@ -76,7 +92,6 @@ export const initializeTooltips = function (map) {
     // activate tooltip
 
     let hoveredFeatureId = null;
-    let hideTimer = null;
     const highlightLayers = ["gpx-highlight-border", "gpx-highlight-main", "gpx-highlight-points-border", "gpx-highlight-points"];
     const layersToQuery = ["gpx-line-base", "gpx-line-base-certi"];
     const normalColors = { start: "#00ff80", end: "#005c45" };
@@ -97,14 +112,9 @@ export const initializeTooltips = function (map) {
     }
 
     function beginHideTooltip() {
-        clearTimeout(hideTimer);
         tooltipEl.classList.remove("on");
         tooltipEl.classList.add("is-hiding");
-        hideTimer = setTimeout(() => {
-            tooltipEl.classList.remove("is-hiding", "searched", "fixedTop");
-            tooltipEl.style.left = "";
-            tooltipEl.style.top = "";
-        }, 200);
+        deferTooltipCleanup();
     }
 
     function clearHighlightAndTooltip() {
@@ -126,6 +136,7 @@ export const initializeTooltips = function (map) {
 
     function showFeatureTooltip(feature, e) {
         clearTimeout(hideTimer);
+        hideTimer = null;
         const newHoveredId = feature.properties.id;
         if (hoveredFeatureId !== newHoveredId) {
             hoveredFeatureId = newHoveredId;
@@ -136,7 +147,7 @@ export const initializeTooltips = function (map) {
         }
 
         map.getCanvas().style.cursor = "pointer";
-        tooltipEl.classList.remove("is-hiding");
+        tooltipEl.classList.remove("is-hiding", "generic", "fixedTop");
         tooltipEl.classList.add("on");
 
         // createTooltip에 전달하기 전에 distance를 숫자로 변환합니다.
@@ -152,6 +163,7 @@ export const initializeTooltips = function (map) {
     }
 
     map.on("route-search-enter", (e) => {
+        if (map.routeMakerActive) return;
         showFeatureTooltip(e.feature, { point: e.point });
         tooltipEl.classList.add("searched");
     });
@@ -159,6 +171,7 @@ export const initializeTooltips = function (map) {
     map.on("route-search-leave", clearHighlightAndTooltip);
 
     map.on("mousemove", (e) => {
+        if (map.routeMakerActive) return;
         const features = map.queryRenderedFeatures(e.point, { layers: layersToQuery });
 
         if (features.length > 0) {
@@ -199,6 +212,7 @@ export const initializeTooltips = function (map) {
     tooltipsInitialized = true;
 
     map.on("touchstart", (e) => {
+        if (map.routeMakerActive) return;
         const features = map.queryRenderedFeatures(e.point, { layers: layersToQuery });
         if (features.length > 0) {
             // e.preventDefault();
@@ -207,6 +221,7 @@ export const initializeTooltips = function (map) {
     });
 
     map.on("click", (e) => {
+        if (map.routeMakerActive) return;
         const features = map.queryRenderedFeatures(e.point, { layers: layersToQuery });
         if (features.length === 0) {
             clearHighlightAndTooltip();
@@ -214,10 +229,12 @@ export const initializeTooltips = function (map) {
     });
 
     map.on("mousedown", (e) => {
+        if (map.routeMakerActive) return;
         tooltipEl.classList.remove("on");
     });
 
     map.on("mouseup", (e) => {
+        if (map.routeMakerActive) return;
         if (hoveredFeatureId !== null) {
             tooltipEl.classList.add("on");
         }
@@ -318,6 +335,13 @@ export const settingsRouteSearch = function (map, getFeatures, setSearchResults)
     const input = document.getElementById("route-search-input");
     const filter = document.getElementById("route-search-filter");
     if (!search || !input) return;
+
+    const queryParams = new URLSearchParams(window.location.search);
+    const rawQuery = window.location.search.slice(1);
+    const initialQuery = rawQuery && !rawQuery.includes("=")
+        ? Array.from(queryParams.keys()).join(" ")
+        : (queryParams.get("search") ?? queryParams.get("q"));
+    if (initialQuery !== null) input.value = initialQuery;
 
     function setSearchRouteColors(ids = []) {
         const matchingIds = ["literal", ids];

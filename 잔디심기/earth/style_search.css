@@ -69,9 +69,16 @@ body:has(#gpx-list-container.on li[data-track-id]) #route-search {
 #route-search-filter ol,
 #route-search-filter ul {
     display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
     list-style: none;
     padding: 0;
-    gap: 1.5em;
+    margin: 0;
+    gap: .4em .8em;
+}
+
+#route-search-filter ol {
+    min-height: 2.5em;
 }
 
 #route-search-filter ul {
@@ -254,7 +261,6 @@ body:not(:has(#route-search-input:placeholder-shown)) #gpx-list-container,
 
 #gpx-list-container li {
     padding: 1em 1.5em;
-    cursor: pointer;
     border-bottom: 1px solid var(--color--track-dark);
     transition: background-color 0.2s;
     font-size: 0.85em;
@@ -264,11 +270,15 @@ body:not(:has(#route-search-input:placeholder-shown)) #gpx-list-container,
     position: relative;
 }
 
+#gpx-list-container li:not(.route-maker-body) {
+    cursor: pointer;
+}
+
 #gpx-list-container li:last-child {
     border-bottom: none;
 }
 
-#gpx-list-container li:hover {
+#gpx-list-container li:not(.route-maker-body):hover {
     background-color: color-mix(in oklab, var(--color--track-border), transparent 50%);
 }
 
@@ -474,11 +484,12 @@ body:has(#gpx-list-container.on) #gpx-list-view-toggle .icon:before {
     #route-search-filter {
         gap: 1em;
         left: 0;
-        top: 4.5em;
+        top: 5em;
     }
 
     body:not(:has(#route-search-input:placeholder-shown)) #route-search-filter,
-    body:has(li[data-track-id]) #route-search-filter {
+    body:has(li[data-track-id]) #route-search-filter,
+    body:has(#gpx-list-container.route-maker-open) #route-search-filter {
         display: none;
     }
 
@@ -487,13 +498,15 @@ body:has(#gpx-list-container.on) #gpx-list-view-toggle .icon:before {
     }
 
     body:has(#gpx-list-container.on) #route-search:not(:has(#route-search-input:placeholder-shown)),
-    body:has(#gpx-list-container.on):has(li[data-track-id]) #route-search {
+    body:has(#gpx-list-container.on):has(li[data-track-id]) #route-search,
+    body:has(#gpx-list-container.on.route-maker-open) #route-search {
         border: 1px solid var(--color--track-border);
         box-shadow: none;
     }
 
     body:not(:has(#route-search-input:placeholder-shown)) #gpx-list-view-toggle,
-    body:has(li[data-track-id]) #gpx-list-view-toggle {
+    body:has(li[data-track-id]) #gpx-list-view-toggle,
+    body:has(#gpx-list-container.route-maker-open) #gpx-list-view-toggle {
         display: block;
     }
 
@@ -501,14 +514,26 @@ body:has(#gpx-list-container.on) #gpx-list-view-toggle .icon:before {
         left: -100%;
     }
 
+    #map.route-maker-active::before {
+        inset: 0;
+    }
+
+    body:has(#gpx-list-container:not(.on)) #map.route-maker-active::after {
+        left: 50%
+    }
 }
 
 @media screen and (min-width: 1441px) {
 
     #route-search:not(:has(#route-search-input:placeholder-shown)),
-    body:has(li[data-track-id]) #route-search {
+    body:has(li[data-track-id]) #route-search,
+    body:has(#gpx-list-container.route-maker-open) #route-search {
         border: 1px solid var(--color--track-border);
         box-shadow: none;
+    }
+
+    #map.route-maker-active::before {
+        inset: 0 0 0 425px;
     }
 }
 
