@@ -212,8 +212,8 @@ body.alt #gpx-list-container li.search-result .pace .main {
     position: relative;
 }
 
-#gpx-list-container.route-maker-open {
-    display: flex;
+.route-maker-mobile-actions {
+    display: none;
 }
 
 .route-maker-toggle .material-symbols-outlined {
@@ -221,7 +221,7 @@ body.alt #gpx-list-container li.search-result .pace .main {
 }
 
 .route-maker-toggle.active {
-    background: color-mix(in oklab, #fc5200, white 90%);
+    /* background: color-mix(in oklab, #fc5200, white 90%); */
     color: #fc5200;
 }
 
@@ -408,7 +408,34 @@ body.alt #gpx-list-container li.search-result .pace .main {
  * mobile
  * ======================================== */
 
-@media screen and (max-width: 600px) {}
+@media screen and (max-width: 600px) {
+    .route-maker-control:has(.route-maker-toggle.active) .route-maker-mobile-actions {
+        position: absolute;
+        right: 3.5em;
+        bottom: 0;
+        display: flex;
+        gap: 6px;
+        padding: 6px;
+        border-radius: 6px;
+        background: var(--color--track, #fff);
+        box-shadow: 0 2px 12px rgba(0, 0, 0, 0.25);
+    }
+
+    .route-maker-mobile-actions button {
+        display: grid;
+        width: 38px;
+        height: 38px;
+        place-items: center;
+        border: 0;
+        border-radius: 4px;
+        background: transparent;
+        color: inherit;
+    }
+
+    .route-maker-mobile-actions button:disabled {
+        opacity: 0.5;
+    }
+}
 
 @media (prefers-color-scheme: dark) {
     .maplibregl-ctrl-group button+button {

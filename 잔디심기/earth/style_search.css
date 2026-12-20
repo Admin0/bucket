@@ -246,9 +246,10 @@ body:has(#gpx-list-container.on li[data-track-id]) #route-search {
 }
 
 body:not(:has(#route-search-input:placeholder-shown)) #gpx-list-container,
-#gpx-list-container:has([data-track-id]) {
+#gpx-list-container:has([data-track-id]),
+#gpx-list-container.route-maker-open {
     display: flex;
-}
+} 
 
 #gpx-list-container ul {
     list-style-type: none;
@@ -554,6 +555,29 @@ body:has(#gpx-list-container.on) #gpx-list-view-toggle .icon:before {
 
     #route-search:not(:hover) #route-search-filter {
         display: none;
+    }
+
+    #route-search:has(#route-search-filter ol > li.active) #route-search-filter {
+        display: block;
+    }
+
+    #route-search-filter ol > li.active > ul {
+        visibility: visible;
+        opacity: 1;
+        grid-template-columns: 1fr;
+        grid-template-rows: 1fr;
+    }
+
+    #route-search-filter ol > li.active > ul .item {
+        margin-top: 0;
+        height: 1.5em;
+        padding: .5em;
+        border-width: 1px;
+    }
+
+
+    #map.route-maker-active::after {
+        left: 50%!important;
     }
 
     body:has(#tooltip.on:not(.generic)) #gpx-list-view-toggle {

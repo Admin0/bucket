@@ -182,6 +182,7 @@ export class RouteMakerControl {
         this.pendingLineDrag = null;
         this.dragPanWasEnabled = null;
         this.suppressNextMapClick = false;
+        this.touchTapState = null;
         this.hoveredLegIndex = null;
         this.resultsContainer = null;
         this.resultsPanelWasOpen = null;
@@ -196,6 +197,9 @@ export class RouteMakerControl {
         this.handleMapMouseMove = this.handleMapMouseMove.bind(this);
         this.handleMapMouseUp = this.handleMapMouseUp.bind(this);
         this.handleMapMouseOut = this.handleMapMouseOut.bind(this);
+        this.handleMapTouchStart = this.handleMapTouchStart.bind(this);
+        this.handleMapTouchMove = this.handleMapTouchMove.bind(this);
+        this.handleMapTouchEnd = this.handleMapTouchEnd.bind(this);
         this.handleKeyDown = this.handleKeyDown.bind(this);
         this.handleStyleLoad = this.handleStyleLoad.bind(this);
         this.handleControlClick = this.handleControlClick.bind(this);
@@ -206,12 +210,16 @@ export class RouteMakerControl {
     onAdd(map) {
         this.map = map;
         this.container = document.createElement("div");
-        this.container.className = "maplibregl-ctrl route-maker-control";
+        this.container.className = "maplibregl-ctrl maplibregl-ctrl-group route-maker-control";
         this.container.innerHTML = `
-            <div class="maplibregl-ctrl-group">
-                <button type="button" class="route-maker-toggle" data-action="toggle" title="경로 만들기 (Q)" aria-label="경로 만들기" aria-keyshortcuts="Q">
-                    <span class="material-symbols-outlined">edit_location_alt</span>
-                </button>
+            <button type="button" class="route-maker-toggle" data-action="toggle" title="경로 만들기 (Q)" aria-label="경로 만들기" aria-keyshortcuts="Q">
+                <span class="material-symbols-outlined">edit_location_alt</span>
+            </button>
+            <div class="maplibregl-ctrl-group route-maker-mobile-actions" aria-label="경로 만들기 동작">
+                <button type="button" data-action="clear" disabled title="초기화" aria-label="초기화"><span class="material-symbols-outlined">delete</span></button>
+                <button type="button" data-action="undo" disabled title="이전" aria-label="이전"><span class="material-symbols-outlined">undo</span></button>
+                <button type="button" data-action="redo" disabled title="복원" aria-label="복원"><span class="material-symbols-outlined">redo</span></button>
+                <button type="button" data-action="export" disabled title="GPX 저장" aria-label="GPX 저장"><span class="material-symbols-outlined">download</span></button>
             </div>`;
         this.panel = document.createElement("ul");
         this.panel.className = "route-maker-panel";
@@ -246,6 +254,10 @@ export class RouteMakerControl {
         this.redoButton = this.panel.querySelector('[data-action="redo"]');
         this.clearButton = this.panel.querySelector('[data-action="clear"]');
         this.exportButton = this.panel.querySelector('[data-action="export"]');
+        this.mobileUndoButton = this.container.querySelector('.route-maker-mobile-actions [data-action="undo"]');
+        this.mobileRedoButton = this.container.querySelector('.route-maker-mobile-actions [data-action="redo"]');
+        this.mobileClearButton = this.container.querySelector('.route-maker-mobile-actions [data-action="clear"]');
+        this.mobileExportButton = this.container.querySelector('.route-maker-mobile-actions [data-action="export"]');
         this.resultsContainer = document.getElementById("gpx-list-container");
         this.resultsContainer.insertBefore(this.panel, this.resultsContainer.querySelector("ul"));
 
@@ -265,6 +277,9 @@ export class RouteMakerControl {
         this.map.on("mousemove", this.handleMapMouseMove);
         this.map.on("mouseup", this.handleMapMouseUp);
         this.map.on("mouseout", this.handleMapMouseOut);
+        this.map.on("touchstart", this.handleMapTouchStart);
+        this.map.on("touchmove", this.handleMapTouchMove);
+        this.map.on("touchend", this.handleMapTouchEnd);
         this.map.on("style.load", this.handleStyleLoad);
         window.addEventListener("keydown", this.handleKeyDown);
 
@@ -290,6 +305,9 @@ export class RouteMakerControl {
         this.map?.off("mousemove", this.handleMapMouseMove);
         this.map?.off("mouseup", this.handleMapMouseUp);
         this.map?.off("mouseout", this.handleMapMouseOut);
+        this.map?.off("touchstart", this.handleMapTouchStart);
+        this.map?.off("touchmove", this.handleMapTouchMove);
+        this.map?.off("touchend", this.handleMapTouchEnd);
         this.map?.off("style.load", this.handleStyleLoad);
         window.removeEventListener("keydown", this.handleKeyDown);
         this.container?.removeEventListener("click", this.handleControlClick);
@@ -351,9 +369,9 @@ export class RouteMakerControl {
         if (
             event.repeat
             || event.altKey
-            || event.ctrlKey
-            || event.metaKey
-            || (event.code !== "KeyQ" && event.key.toLowerCase() !== "q")
+            || (!event.ctrlKey && !event.metaKey
+                && event.code !== "KeyQ"
+                && event.key.toLowerCase() !== "q")
         ) {
             return;
         }
@@ -366,6 +384,29 @@ export class RouteMakerControl {
             return;
         }
 
+        const isModifier = event.ctrlKey || event.metaKey;
+        if (isModifier) {
+            if (!this.active) return;
+            if (event.code === "KeyZ") {
+                event.preventDefault();
+                this.undo();
+            } else if (event.code === "KeyR") {
+                event.preventDefault();
+                this.redo();
+            } else if (event.code === "KeyS") {
+                event.preventDefault();
+                this.exportGpx();
+            }
+            return;
+        }
+
+        if (this.active && (event.key === "Delete" || event.key === "Escape")) {
+            event.preventDefault();
+            this.clearRoute();
+            return;
+        }
+
+        if (!this.active) return;
         event.preventDefault();
         this.setActive(!this.active);
     }
@@ -431,7 +472,10 @@ export class RouteMakerControl {
     }
 
     handleMapMouseDown(event) {
-        if (!this.active || event.originalEvent?.button !== 0) return;
+        if (
+            !this.active
+            || (event.originalEvent?.button !== undefined && event.originalEvent.button !== 0)
+        ) return;
 
         const point = { x: event.point.x, y: event.point.y };
         const nearestWaypoint = this.getWaypointAtPoint(point);
@@ -665,6 +709,53 @@ export class RouteMakerControl {
 
     handleMapMouseOut() {
         this.clearRouteHover();
+    }
+
+    handleMapTouchStart(event) {
+        if (!this.active) return;
+        this.touchTapState = {
+            startPoint: { x: event.point.x, y: event.point.y }
+        };
+        this.handleMapMouseDown(event);
+        if (this.dragState || this.pendingLineDrag) {
+            event.originalEvent?.preventDefault();
+        }
+    }
+
+    handleMapTouchMove(event) {
+        if (!this.active) return;
+        if (this.touchTapState) {
+            const deltaX = event.point.x - this.touchTapState.startPoint.x;
+            const deltaY = event.point.y - this.touchTapState.startPoint.y;
+            if (Math.hypot(deltaX, deltaY) > 8) {
+                this.touchTapState = null;
+            }
+        }
+        this.handleMapMouseMove(event);
+        if (this.dragState || this.pendingLineDrag) {
+            event.originalEvent?.preventDefault();
+        }
+    }
+
+    handleMapTouchEnd(event) {
+        if (!this.active) return;
+        const shouldCreatePoint = Boolean(
+            this.touchTapState
+            && !this.dragState
+            && !this.pendingLineDrag
+        );
+        const tapPoint = this.touchTapState?.startPoint;
+        this.touchTapState = null;
+        this.handleMapMouseUp();
+        if (shouldCreatePoint && tapPoint) {
+            const lngLat = this.map.unproject([tapPoint.x, tapPoint.y]);
+            this.handleMapClick({ lngLat });
+            this.suppressNextMapClick = true;
+            window.setTimeout(() => {
+                this.suppressNextMapClick = false;
+            }, 0);
+        }
+        event.originalEvent?.preventDefault();
     }
 
     handleMapContextMenu(event) {
@@ -925,7 +1016,8 @@ export class RouteMakerControl {
 
         if (active && !this.active) {
             this.resultsPanelWasOpen = this.resultsContainer.classList.contains("on");
-            this.resultsContainer.classList.add("on", "route-maker-open");
+            this.resultsContainer.classList.add("route-maker-open");
+            this.resultsContainer.classList.remove("on");
         } else if (!active && this.active) {
             this.resultsContainer.classList.remove("route-maker-open");
             if (this.resultsPanelWasOpen) {
@@ -957,10 +1049,18 @@ export class RouteMakerControl {
     }
 
     updateView() {
-        this.undoButton.disabled = this.undoStack.length === 0;
-        this.redoButton.disabled = this.redoStack.length === 0;
-        this.clearButton.disabled = this.waypoints.length === 0;
-        this.exportButton.disabled = !this.isRouteCurrent();
+        const canUndo = this.undoStack.length > 0;
+        const canRedo = this.redoStack.length > 0;
+        const canClear = this.waypoints.length > 0;
+        const canExport = this.isRouteCurrent();
+        this.undoButton.disabled = !canUndo;
+        this.redoButton.disabled = !canRedo;
+        this.clearButton.disabled = !canClear;
+        this.exportButton.disabled = !canExport;
+        this.mobileUndoButton.disabled = !canUndo;
+        this.mobileRedoButton.disabled = !canRedo;
+        this.mobileClearButton.disabled = !canClear;
+        this.mobileExportButton.disabled = !canExport;
     }
 
     updateWaypoints() {

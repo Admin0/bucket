@@ -104,8 +104,10 @@ class EarthControl {
             </div>`;
 
         this.container.querySelector("#route-btn").addEventListener("click", () => {
-            this.container.querySelector("#route-detail").classList.toggle("on");
-            this.container.querySelector("#route-btn").classList.toggle("active");
+            const detail = this.container.querySelector("#route-detail");
+            const routeButton = this.container.querySelector("#route-btn");
+            const isOpen = detail.classList.toggle("on");
+            routeButton.classList.toggle("active", isOpen);
         });
 
         const freeServiceBtn = this.container.querySelector("#free-service-btn");

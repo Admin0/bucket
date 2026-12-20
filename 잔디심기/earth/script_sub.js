@@ -438,6 +438,30 @@ export const settingsRouteSearch = function (map, getFeatures, setSearchResults)
         const item = e.target.closest(".item[data-filter]");
         if (!item) return;
 
+        const topLevelItem = item.parentElement?.parentElement === filter.querySelector("ol")
+            ? item
+            : null;
+        if (topLevelItem && window.matchMedia("(max-width: 600px)").matches) {
+            const listItem = topLevelItem.parentElement;
+            const wasActive = listItem?.classList.contains("active");
+            if (wasActive) {
+                filter.querySelectorAll("ol > li").forEach((candidate) => {
+                    candidate.classList.remove("active");
+                });
+                input.value = item.dataset.filter;
+                input.dispatchEvent(new Event("input", { bubbles: true }));
+                return;
+            }
+            filter.querySelectorAll("ol > li").forEach((candidate) => {
+                if (candidate !== listItem) candidate.classList.remove("active");
+            });
+            listItem?.classList.add("active");
+            return;
+        }
+
+        filter.querySelectorAll("ol > li").forEach((listItem) => {
+            listItem.classList.remove("active");
+        });
         input.value = item.dataset.filter;
         input.dispatchEvent(new Event("input", { bubbles: true }));
     });
