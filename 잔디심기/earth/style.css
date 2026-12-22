@@ -257,13 +257,24 @@ body.alt #gpx-list-container li.search-result .pace .main {
     white-space: nowrap;
 }
 
+.route-maker-powered a {
+    color: inherit;
+}
+
 .route-maker-actions button {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     border: 1px solid var(--color--track-border, #ccc);
     border-radius: 4px;
     padding: 5px 8px;
     background: var(--color--track, #fff);
     color: inherit;
     cursor: pointer;
+}
+
+.route-maker-actions button .material-symbols-outlined {
+    font-size: 18px;
 }
 
 .route-maker-actions button:disabled {
@@ -434,6 +445,11 @@ body.alt #gpx-list-container li.search-result .pace .main {
 
     .route-maker-mobile-actions button:disabled {
         opacity: 0.5;
+    }
+
+    .route-maker-mobile-actions [data-action="export"]:not(:disabled) {
+        background: #fc5200;
+        color: #fff;
     }
 }
 

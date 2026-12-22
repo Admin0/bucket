@@ -1,9 +1,10 @@
-const ROUTER_URL = "https://valhalla1.openstreetmap.de/route";
-const HEIGHT_URL = "https://valhalla1.openstreetmap.de/height";
-const MAX_WAYPOINTS = 20;
-const MAX_CONCURRENT_ROUTE_REQUESTS = 3;
-const MAX_ELEVATION_SAMPLES = 500;
-const ELEVATION_SAMPLE_DISTANCE = 50;
+const ROUTER_URL = "https://routing.openstreetmap.de/";
+const ROUTER_PROFILE_PATHS = {
+    pedestrian: "routed-foot",
+    bicycle: "routed-bike"
+};
+const MAX_CONCURRENT_ROUTE_REQUESTS = 1;
+const ROUTE_REQUEST_INTERVAL_MS = 1000;
 const ROUTE_COLOR = "#fc5200";
 const LINE_SOURCE_ID = "route-maker-line-source";
 const GRADIENT_SOURCE_ID = "route-maker-gradient-source";
@@ -15,49 +16,16 @@ const LINE_BORDER_LAYER_ID = "route-maker-line-border";
 const LINE_LAYER_ID = "route-maker-line";
 const GRADIENT_LAYER_ID = "route-maker-gradient-line";
 const HOVER_LINE_LAYER_ID = "route-maker-hover-line";
+const HOVER_BORDER_LAYER_ID = "route-maker-hover-line-border";
 const DRAG_PREVIEW_LAYER_ID = "route-maker-drag-preview-line";
 const WAYPOINT_LAYER_ID = "route-maker-waypoints";
 const VIA_WAYPOINT_LAYER_ID = "route-maker-via-waypoints";
+const VIA_WAYPOINT_HOVER_LAYER_ID = "route-maker-via-waypoints-hover";
 const DISTANCE_LAYER_ID = "route-maker-distance-markers";
 const DISTANCE_MARKER_IMAGE_ID = "route-maker-distance-marker";
 const VIA_MARKER_IMAGE_ID = "route-maker-via-marker";
+const VIA_MARKER_HOVER_IMAGE_ID = "route-maker-via-marker-hover";
 const WAYPOINT_BORDER_LAYER_ID = "route-maker-waypoint-border";
-
-function decodePolyline6(encoded) {
-    if (typeof encoded !== "string" || encoded.length === 0) {
-        throw new Error("라우터가 유효한 경로 선을 반환하지 않았습니다.");
-    }
-
-    let index = 0;
-    let latitude = 0;
-    let longitude = 0;
-    const coordinates = [];
-
-    const decodeValue = () => {
-        let result = 0;
-        let shift = 0;
-        let byte;
-
-        do {
-            if (index >= encoded.length) {
-                throw new Error("라우터 경로 데이터가 손상되었습니다.");
-            }
-            byte = encoded.charCodeAt(index++) - 63;
-            result |= (byte & 0x1f) << shift;
-            shift += 5;
-        } while (byte >= 0x20);
-
-        return result & 1 ? ~(result >> 1) : result >> 1;
-    };
-
-    while (index < encoded.length) {
-        latitude += decodeValue();
-        longitude += decodeValue();
-        coordinates.push([longitude / 1e6, latitude / 1e6]);
-    }
-
-    return coordinates;
-}
 
 function formatDuration(seconds) {
     const totalMinutes = Math.round(seconds / 60);
@@ -107,51 +75,6 @@ function coordinateAtDistance(coordinates, targetDistance) {
     return coordinates[coordinates.length - 1];
 }
 
-function sampleCoordinatesByDistance(coordinates) {
-    if (coordinates.length < 2) return coordinates;
-
-    const cumulativeDistances = [0];
-    for (let index = 1; index < coordinates.length; index++) {
-        cumulativeDistances.push(
-            cumulativeDistances[index - 1] + distanceMeters(coordinates[index - 1], coordinates[index])
-        );
-    }
-
-    const totalDistance = cumulativeDistances[cumulativeDistances.length - 1];
-    if (totalDistance === 0) return [coordinates[0], coordinates[coordinates.length - 1]];
-
-    const sampleCount = Math.min(
-        MAX_ELEVATION_SAMPLES,
-        Math.max(2, Math.ceil(totalDistance / ELEVATION_SAMPLE_DISTANCE) + 1)
-    );
-    const samples = [];
-    let segmentIndex = 1;
-
-    for (let sampleIndex = 0; sampleIndex < sampleCount; sampleIndex++) {
-        const targetDistance = totalDistance * sampleIndex / (sampleCount - 1);
-        while (
-            segmentIndex < cumulativeDistances.length - 1
-            && cumulativeDistances[segmentIndex] < targetDistance
-        ) {
-            segmentIndex++;
-        }
-
-        const segmentStartDistance = cumulativeDistances[segmentIndex - 1];
-        const segmentLength = cumulativeDistances[segmentIndex] - segmentStartDistance;
-        const segmentProgress = segmentLength === 0
-            ? 0
-            : (targetDistance - segmentStartDistance) / segmentLength;
-        const start = coordinates[segmentIndex - 1];
-        const end = coordinates[segmentIndex];
-        samples.push([
-            start[0] + (end[0] - start[0]) * segmentProgress,
-            start[1] + (end[1] - start[1]) * segmentProgress
-        ]);
-    }
-
-    return samples;
-}
-
 function escapeXml(value) {
     return value.replace(/[<>&"']/g, character => ({
         "<": "&lt;",
@@ -177,6 +100,7 @@ export class RouteMakerControl {
         this.redoStack = [];
         this.profile = "pedestrian";
         this.requestController = null;
+        this.lastRouteRequestStartedAt = 0;
         this.active = false;
         this.dragState = null;
         this.pendingLineDrag = null;
@@ -184,6 +108,7 @@ export class RouteMakerControl {
         this.suppressNextMapClick = false;
         this.touchTapState = null;
         this.hoveredLegIndex = null;
+        this.hoveredWaypointIndex = null;
         this.resultsContainer = null;
         this.resultsPanelWasOpen = null;
         this.contextMenu = null;
@@ -216,9 +141,9 @@ export class RouteMakerControl {
                 <span class="material-symbols-outlined">edit_location_alt</span>
             </button>
             <div class="maplibregl-ctrl-group route-maker-mobile-actions" aria-label="경로 만들기 동작">
-                <button type="button" data-action="clear" disabled title="초기화" aria-label="초기화"><span class="material-symbols-outlined">delete</span></button>
-                <button type="button" data-action="undo" disabled title="이전" aria-label="이전"><span class="material-symbols-outlined">undo</span></button>
-                <button type="button" data-action="redo" disabled title="복원" aria-label="복원"><span class="material-symbols-outlined">redo</span></button>
+                <button type="button" data-action="clear" disabled title="초기화" aria-label="초기화"><span class="material-symbols-outlined">close</span></button>
+                <button type="button" data-action="undo" disabled title="실행취소" aria-label="실행취소"><span class="material-symbols-outlined">undo</span></button>
+                <button type="button" data-action="redo" disabled title="되돌리기" aria-label="되돌리기"><span class="material-symbols-outlined">redo</span></button>
                 <button type="button" data-action="export" disabled title="GPX 저장" aria-label="GPX 저장"><span class="material-symbols-outlined">download</span></button>
             </div>`;
         this.panel = document.createElement("ul");
@@ -233,15 +158,18 @@ export class RouteMakerControl {
                             <option value="bicycle">자전거</option>
                         </select>
                     </label>
-                    <span class="route-maker-powered">Powered by Valhalla</span>
+                    <span class="route-maker-powered">
+                        Powered by <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener noreferrer">OSRM / FOSSGIS</a>
+                        · <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener noreferrer">지도 수정</a>
+                    </span>
                 </li>
                 <li class="route-maker-body">
                     <p class="route-maker-summary" data-role="summary" aria-live="polite"></p>
                     <p class="route-maker-status" data-role="status" role="status" aria-live="polite">지도를 클릭해 시작점을 추가하세요.</p>
                     <div class="route-maker-actions">
-                        <button type="button" data-action="clear" disabled>초기화</button>
-                        <button type="button" data-action="undo" disabled>이전</button>
-                        <button type="button" data-action="redo" disabled>복원</button>
+                        <button type="button" data-action="clear" disabled><span class="material-symbols-outlined" aria-hidden="true">close</span> 초기화</button>
+                        <button type="button" data-action="undo" disabled><span class="material-symbols-outlined" aria-hidden="true">undo</span> 실행취소</button>
+                        <button type="button" data-action="redo" disabled><span class="material-symbols-outlined" aria-hidden="true">redo</span> 되돌리기</button>
                         <button type="button" data-action="export" disabled><span class="material-symbols-outlined" aria-hidden="true">download</span> GPX 저장</button>
                     </div>
                 </li>`;
@@ -259,7 +187,10 @@ export class RouteMakerControl {
         this.mobileClearButton = this.container.querySelector('.route-maker-mobile-actions [data-action="clear"]');
         this.mobileExportButton = this.container.querySelector('.route-maker-mobile-actions [data-action="export"]');
         this.resultsContainer = document.getElementById("gpx-list-container");
-        this.resultsContainer.insertBefore(this.panel, this.resultsContainer.querySelector("ul"));
+        if (this.resultsContainer) {
+            const listRoot = this.resultsContainer.querySelector("ul");
+            this.resultsContainer.insertBefore(this.panel, listRoot || null);
+        }
 
         this.contextMenu = document.createElement("div");
         this.contextMenu.className = "route-maker-context-menu";
@@ -327,9 +258,11 @@ export class RouteMakerControl {
             [
                 DISTANCE_LAYER_ID,
                 VIA_WAYPOINT_LAYER_ID,
+                VIA_WAYPOINT_HOVER_LAYER_ID,
                 WAYPOINT_LAYER_ID,
                 WAYPOINT_BORDER_LAYER_ID,
                 HOVER_LINE_LAYER_ID,
+                HOVER_BORDER_LAYER_ID,
                 DRAG_PREVIEW_LAYER_ID,
                 GRADIENT_LAYER_ID,
                 LINE_LAYER_ID,
@@ -352,6 +285,9 @@ export class RouteMakerControl {
             }
             if (this.map.hasImage(VIA_MARKER_IMAGE_ID)) {
                 this.map.removeImage(VIA_MARKER_IMAGE_ID);
+            }
+            if (this.map.hasImage(VIA_MARKER_HOVER_IMAGE_ID)) {
+                this.map.removeImage(VIA_MARKER_HOVER_IMAGE_ID);
             }
         }
 
@@ -406,7 +342,6 @@ export class RouteMakerControl {
             return;
         }
 
-        if (!this.active) return;
         event.preventDefault();
         this.setActive(!this.active);
     }
@@ -445,11 +380,6 @@ export class RouteMakerControl {
         }
         if (!this.active) return;
 
-        if (this.waypoints.length >= MAX_WAYPOINTS) {
-            this.setStatus(`경유지는 최대 ${MAX_WAYPOINTS}개까지 추가할 수 있습니다.`, true);
-            return;
-        }
-
         this.pushHistory();
         if (this.waypoints.length > 0) {
             this.routeLegs.push(null);
@@ -482,7 +412,6 @@ export class RouteMakerControl {
         const waypointIndex = Number(nearestWaypoint?.properties?.index);
 
         if (Number.isInteger(waypointIndex) && waypointIndex >= 0 && waypointIndex < this.waypoints.length) {
-            this.clearRouteHover();
             const previewLegIndexes = [];
             if (waypointIndex > 0) previewLegIndexes.push(waypointIndex - 1);
             if (waypointIndex < this.waypoints.length - 1) previewLegIndexes.push(waypointIndex);
@@ -496,7 +425,6 @@ export class RouteMakerControl {
         const nearest = this.findNearestRoutePoint(event.point);
         if (!nearest) return;
 
-        this.clearRouteHover();
         this.pendingLineDrag = { startPoint: point, nearest };
         this.suppressNextMapClick = true;
         this.disableDragPan();
@@ -505,11 +433,14 @@ export class RouteMakerControl {
 
     handleMapMouseMove(event) {
         if (!this.dragState && !this.pendingLineDrag) {
-            if (this.getWaypointAtPoint(event.point)) {
+            const waypoint = this.getWaypointAtPoint(event.point);
+            if (waypoint) {
                 this.clearRouteHover();
+                this.updateWaypointHover(waypoint);
                 this.map.getCanvas().style.cursor = "pointer";
                 return;
             }
+            this.clearWaypointHover();
             this.updateRouteHover(event);
             return;
         }
@@ -517,8 +448,6 @@ export class RouteMakerControl {
             this.updateRouteHover(event);
             return;
         }
-        this.clearRouteHover();
-
         if (this.pendingLineDrag && !this.dragState) {
             const deltaX = event.point.x - this.pendingLineDrag.startPoint.x;
             const deltaY = event.point.y - this.pendingLineDrag.startPoint.y;
@@ -529,13 +458,8 @@ export class RouteMakerControl {
                 this.waypoints.length - 1
             );
             if (waypointIndex < 1) return;
-            if (this.waypoints.length >= MAX_WAYPOINTS) {
-                this.setStatus(`경유지는 최대 ${MAX_WAYPOINTS}개까지 추가할 수 있습니다.`, true);
-                return;
-            }
-
             this.abortRouteRequest();
-            this.pushHistory();
+            const preInsertSnapshot = this.captureSnapshot();
             const originalLegIndex = this.pendingLineDrag.nearest.legIndex;
             const retainedRouteLeg = this.routeLegs[originalLegIndex];
             const retainedMode = this.routeLegModes[originalLegIndex] || "route";
@@ -549,6 +473,7 @@ export class RouteMakerControl {
                 startPoint: this.pendingLineDrag.startPoint,
                 moved: false,
                 isInsertingWaypoint: true,
+                preInsertSnapshot,
                 retainedRouteLeg,
                 previewLegIndexes: [waypointIndex - 1, waypointIndex]
             };
@@ -564,7 +489,13 @@ export class RouteMakerControl {
 
         if (!this.dragState.moved) {
             this.abortRouteRequest();
-            if (!this.dragState.isInsertingWaypoint) this.pushHistory();
+            if (this.dragState.isInsertingWaypoint && this.dragState.preInsertSnapshot) {
+                this.undoStack.push(this.dragState.preInsertSnapshot);
+                if (this.undoStack.length > 50) this.undoStack.shift();
+                this.redoStack = [];
+            } else {
+                this.pushHistory();
+            }
             this.routeMetrics = null;
             this.renderSummary();
         }
@@ -640,10 +571,36 @@ export class RouteMakerControl {
         tooltipComment.className = "tooltip-comment";
         tooltipComment.textContent = `${(distanceFromStart / 1000).toFixed(2)} km`;
         this.routeTooltipContent = tooltipComment;
+        if (this.hoverTooltip && event.point) {
+            this.hoverTooltip.style.left = `${event.point.x + 12}px`;
+            this.hoverTooltip.style.top = `${event.point.y - 12}px`;
+        }
         this.hoverTooltip?.replaceChildren(tooltipComment);
         this.hoverTooltip?.classList.remove("is-hiding");
         this.hoverTooltip?.classList.add("on", "generic", "route-maker");
         this.map.getCanvas().style.cursor = "pointer";
+    }
+
+    updateWaypointHover(feature) {
+        let waypointIndex = Number(feature.properties?.index);
+        if (!Number.isInteger(waypointIndex)) {
+            const coordinates = feature.geometry?.coordinates;
+            waypointIndex = this.waypoints.findIndex(([lon, lat]) => (
+                coordinates
+                && lon === coordinates[0]
+                && lat === coordinates[1]
+            ));
+        }
+        if (
+            !Number.isInteger(waypointIndex)
+            || waypointIndex < 0
+            || waypointIndex >= this.waypoints.length
+        ) return;
+
+        if (this.hoveredWaypointIndex !== waypointIndex) {
+            this.hoveredWaypointIndex = waypointIndex;
+            this.updateWaypoints();
+        }
     }
 
     clearRouteHover(immediate = false) {
@@ -654,6 +611,7 @@ export class RouteMakerControl {
                 features: []
             });
         }
+        this.clearWaypointHover();
         if (this.hoverTooltip?.classList.contains("route-maker")) {
             this.hoverTooltip.classList.remove("on");
             if (immediate) {
@@ -672,9 +630,16 @@ export class RouteMakerControl {
                 }, 220);
             }
         }
+
         if (this.map?.getCanvas().style.cursor === "pointer") {
             this.map.getCanvas().style.cursor = this.active ? "crosshair" : "";
         }
+    }
+
+    clearWaypointHover() {
+        if (this.hoveredWaypointIndex === null) return;
+        this.hoveredWaypointIndex = null;
+        this.updateWaypoints();
     }
 
     finishRouteTooltipHide() {
@@ -691,15 +656,22 @@ export class RouteMakerControl {
     handleMapMouseUp() {
         if (!this.dragState && !this.pendingLineDrag) return;
 
-        const shouldRecalculate = Boolean(this.dragState?.moved);
+        const dragState = this.dragState;
+        const shouldRecalculate = Boolean(dragState?.moved);
         this.dragState = null;
         this.pendingLineDrag = null;
+
+        if (dragState?.isInsertingWaypoint && !dragState.moved && dragState.preInsertSnapshot) {
+            this.restoreSnapshot(dragState.preInsertSnapshot);
+        }
+
         this.map.getSource(DRAG_PREVIEW_SOURCE_ID)?.setData({
             type: "FeatureCollection",
             features: []
         });
         this.restoreDragPan();
         this.map.getCanvas().style.cursor = this.active ? "crosshair" : "";
+        this.clearRouteHover(true);
 
         if (shouldRecalculate) this.calculateRoute();
         window.setTimeout(() => {
@@ -871,10 +843,15 @@ export class RouteMakerControl {
             this.routeLegMetrics.pop();
             this.routeLegModes.pop();
         } else {
+            const prevMode = this.routeLegModes[waypointIndex - 1] || "route";
+            const nextMode = this.routeLegModes[waypointIndex] || "route";
+            const mergedMode = prevMode === "straight" && nextMode === "straight"
+                ? "straight"
+                : "route";
             this.routeLegs.splice(waypointIndex - 1, 2, null);
             this.routeLegKeys.splice(waypointIndex - 1, 2, null);
             this.routeLegMetrics.splice(waypointIndex - 1, 2, null);
-            this.routeLegModes.splice(waypointIndex - 1, 2, "route");
+            this.routeLegModes.splice(waypointIndex - 1, 2, mergedMode);
         }
         this.routeMetrics = null;
         this.updateSources();
@@ -914,7 +891,6 @@ export class RouteMakerControl {
             this.routeLegMetrics[legIndex] = {
                 distance: distanceMeters(start, end) / 1000,
                 duration: null,
-                ascent: null,
                 fallback: false
             };
         } else {
@@ -929,7 +905,8 @@ export class RouteMakerControl {
         const waypointLayers = [
             WAYPOINT_LAYER_ID,
             WAYPOINT_BORDER_LAYER_ID,
-            VIA_WAYPOINT_LAYER_ID
+            VIA_WAYPOINT_LAYER_ID,
+            VIA_WAYPOINT_HOVER_LAYER_ID
         ]
             .filter(layerId => this.map.getLayer(layerId));
         if (waypointLayers.length === 0) return null;
@@ -1015,15 +992,15 @@ export class RouteMakerControl {
         if (!active && (this.dragState || this.pendingLineDrag)) this.handleMapMouseUp();
 
         if (active && !this.active) {
-            this.resultsPanelWasOpen = this.resultsContainer.classList.contains("on");
-            this.resultsContainer.classList.add("route-maker-open");
-            this.resultsContainer.classList.remove("on");
+            this.resultsPanelWasOpen = this.resultsContainer?.classList.contains("on") ?? null;
+            this.resultsContainer?.classList.add("route-maker-open");
+            this.resultsContainer?.classList.remove("on");
         } else if (!active && this.active) {
-            this.resultsContainer.classList.remove("route-maker-open");
+            this.resultsContainer?.classList.remove("route-maker-open");
             if (this.resultsPanelWasOpen) {
-                this.resultsContainer.classList.add("on");
+                this.resultsContainer?.classList.add("on");
             } else {
-                this.resultsContainer.classList.remove("on");
+                this.resultsContainer?.classList.remove("on");
             }
             this.resultsPanelWasOpen = null;
         }
@@ -1178,7 +1155,6 @@ export class RouteMakerControl {
             this.routeLegMetrics[legIndex] = {
                 distance: distanceMeters(start, end) / 1000,
                 duration: null,
-                ascent: null,
                 fallback: !isStraight
             };
         });
@@ -1194,11 +1170,10 @@ export class RouteMakerControl {
         this.setStatus(
             routeRequestLegIndexes.length > 0
                 ? `경로 ${routeRequestLegIndexes.length}개 구간을 업데이트하는 중...`
-                : "경로 고도를 계산하는 중..."
+                : "경로를 업데이트하는 중..."
         );
 
         try {
-            const locations = this.waypoints.map(([lon, lat]) => ({ lat, lon, type: "break" }));
             let nextLegIndex = 0;
             const routeWorker = async () => {
                 while (nextLegIndex < routeRequestLegIndexes.length) {
@@ -1207,27 +1182,38 @@ export class RouteMakerControl {
 
                     try {
                         const data = await this.fetchRouteSegment(
-                            [locations[legIndex], locations[legIndex + 1]],
+                            [this.waypoints[legIndex], this.waypoints[legIndex + 1]],
                             controller.signal
                         );
                         if (this.requestController !== controller) return;
 
-                        const legs = data.trip?.legs;
-                        if (!Array.isArray(legs) || legs.length !== 1) {
+                        const route = data.routes?.[0];
+                        const coordinates = route?.geometry?.coordinates;
+                        if (
+                            route?.geometry?.type !== "LineString"
+                            || !Array.isArray(coordinates)
+                        ) {
                             throw new Error("라우터가 경로 구간을 올바르게 반환하지 않았습니다.");
                         }
-                        const coordinates = decodePolyline6(legs[0].shape);
-                        if (coordinates.length < 2) {
+                        const parsedCoordinates = coordinates.map(([lon, lat]) => [
+                            Number(lon),
+                            Number(lat)
+                        ]);
+                        if (
+                            parsedCoordinates.length < 2
+                            || parsedCoordinates.some(coordinate => coordinate.some(value => !Number.isFinite(value)))
+                        ) {
                             throw new Error("라우터가 경로 좌표를 충분히 반환하지 않았습니다.");
                         }
 
-                        const summary = data.trip.summary || {};
-                        this.routeLegs[legIndex] = coordinates;
+                        const leg = route.legs?.[0];
+                        const distance = Number(leg?.distance ?? route.distance);
+                        const duration = Number(leg?.duration ?? route.duration);
+                        this.routeLegs[legIndex] = parsedCoordinates;
                         this.routeLegKeys[legIndex] = legKey;
                         this.routeLegMetrics[legIndex] = {
-                            distance: Number.isFinite(summary.length) ? summary.length : null,
-                            duration: Number.isFinite(summary.time) ? summary.time : null,
-                            ascent: null,
+                            distance: Number.isFinite(distance) ? distance / 1000 : null,
+                            duration: Number.isFinite(duration) ? duration : null,
                             fallback: false
                         };
                         this.updateRouteLine();
@@ -1241,7 +1227,6 @@ export class RouteMakerControl {
                         this.routeLegMetrics[legIndex] = {
                             distance: distanceMeters(start, end) / 1000,
                             duration: null,
-                            ascent: null,
                             fallback: true
                         };
                         console.warn(
@@ -1263,32 +1248,7 @@ export class RouteMakerControl {
             }
 
             this.updateRouteMetricsFromLegs();
-            const ascentLegIndexes = this.routeLegMetrics
-                .slice(0, this.waypoints.length - 1)
-                .map((metric, index) => Number.isFinite(metric?.ascent) ? null : index)
-                .filter(index => index !== null);
-            if (ascentLegIndexes.length === 0) {
-                this.setStatus(`경로를 만들었습니다.${this.getStraightLineNotice()}`);
-                return;
-            }
-
-            this.setStatus(
-                `경로를 만들었습니다. 변경 구간의 상승 고도를 계산하는 중...${this.getStraightLineNotice()}`
-            );
-            try {
-                await this.fetchAscentForLegs(ascentLegIndexes, controller.signal);
-                if (this.requestController !== controller) return;
-                this.updateRouteMetricsFromLegs();
-                this.setStatus(`경로를 만들었습니다.${this.getStraightLineNotice()}`);
-            } catch (error) {
-                if (error.name === "AbortError" || this.requestController !== controller) return;
-                this.updateRouteMetricsFromLegs();
-                console.error("상승 고도 조회에 실패했습니다:", error);
-                this.setStatus(
-                    `경로는 만들었지만 상승 고도 조회에 실패했습니다: ${error.message}${this.getStraightLineNotice()}`,
-                    true
-                );
-            }
+            this.setStatus(`경로를 만들었습니다.${this.getStraightLineNotice()}`);
         } catch (error) {
             if (error.name === "AbortError" || this.requestController !== controller) return;
             console.error("경로 계산에 실패했습니다:", error);
@@ -1338,33 +1298,58 @@ export class RouteMakerControl {
             && metrics.every(metric => Number.isFinite(metric?.distance));
         const hasDuration = metrics.length > 0
             && metrics.every(metric => Number.isFinite(metric?.duration));
-        const hasAscent = metrics.length > 0
-            && metrics.every(metric => Number.isFinite(metric?.ascent));
-
         this.routeMetrics = {
             distance: hasDistance
                 ? metrics.reduce((total, metric) => total + metric.distance, 0)
                 : null,
             duration: hasDuration
                 ? metrics.reduce((total, metric) => total + metric.duration, 0)
-                : null,
-            ascent: hasAscent
-                ? metrics.reduce((total, metric) => total + metric.ascent, 0)
                 : null
         };
         this.renderSummary();
     }
 
-    async fetchRouteSegment(locations, signal) {
-        const request = {
-            locations,
-            costing: this.profile,
-            units: "kilometers",
-            shape_format: "polyline6"
-        };
-        const requestUrl = new URL(ROUTER_URL);
-        requestUrl.searchParams.set("json", JSON.stringify(request));
+    async waitForRouteRequestSlot(signal) {
+        if (signal.aborted) {
+            throw new DOMException("Route request aborted.", "AbortError");
+        }
+        const elapsed = Date.now() - this.lastRouteRequestStartedAt;
+        const waitMs = ROUTE_REQUEST_INTERVAL_MS - elapsed;
+        if (waitMs <= 0) return;
 
+        await new Promise((resolve, reject) => {
+            const abort = () => {
+                clearTimeout(timeout);
+                signal.removeEventListener("abort", abort);
+                reject(new DOMException("Route request aborted.", "AbortError"));
+            };
+            const timeout = setTimeout(() => {
+                signal.removeEventListener("abort", abort);
+                resolve();
+            }, waitMs);
+            signal.addEventListener("abort", abort, { once: true });
+        });
+    }
+
+    async fetchRouteSegment(locations, signal) {
+        await this.waitForRouteRequestSlot(signal);
+        const profilePath = ROUTER_PROFILE_PATHS[this.profile];
+        if (!profilePath) {
+            throw new Error(`지원하지 않는 경로 프로필입니다: ${this.profile}`);
+        }
+
+        const coordinatePath = locations
+            .map(([lon, lat]) => `${lon},${lat}`)
+            .join(";");
+        const requestUrl = new URL(
+            `${profilePath}/route/v1/driving/${coordinatePath}`,
+            ROUTER_URL
+        );
+        requestUrl.searchParams.set("overview", "full");
+        requestUrl.searchParams.set("geometries", "geojson");
+        requestUrl.searchParams.set("steps", "false");
+
+        this.lastRouteRequestStartedAt = Date.now();
         const response = await fetch(requestUrl, { signal });
         const responseText = await response.text();
         if (!response.ok) {
@@ -1377,124 +1362,11 @@ export class RouteMakerControl {
         } catch {
             throw new Error("라우팅 서버 응답을 읽을 수 없습니다.");
         }
-        if (data.error) {
-            const message = typeof data.error === "string"
-                ? data.error
-                : data.error.message || JSON.stringify(data.error);
+        if (data.code !== "Ok" || !Array.isArray(data.routes) || data.routes.length === 0) {
+            const message = data.message || data.code || "라우터가 경로를 찾지 못했습니다.";
             throw new Error(message);
         }
         return data;
-    }
-
-    async fetchAscentForLegs(legIndexes, signal) {
-        const allLegs = this.routeLegs.map((_, index) => index);
-        const needsFullProfile = legIndexes.length === allLegs.length
-            && legIndexes.every((index, position) => index === allLegs[position]);
-
-        if (needsFullProfile) {
-            const ascents = await this.fetchAscentByLegs(signal);
-            if (signal.aborted) return;
-            ascents.forEach((ascent, index) => {
-                this.routeLegMetrics[index].ascent = ascent;
-            });
-            return;
-        }
-
-        let nextIndex = 0;
-        const failures = [];
-        const worker = async () => {
-            while (nextIndex < legIndexes.length && !signal.aborted) {
-                const legIndex = legIndexes[nextIndex++];
-                try {
-                    const ascent = await this.fetchAscent(this.routeLegs[legIndex], signal);
-                    if (signal.aborted) return;
-                    this.routeLegMetrics[legIndex].ascent = ascent;
-                } catch (error) {
-                    if (error.name === "AbortError" || signal.aborted) return;
-                    failures.push({ legIndex, error });
-                }
-            }
-        };
-        const workerCount = Math.min(MAX_CONCURRENT_ROUTE_REQUESTS, legIndexes.length);
-        await Promise.all(Array.from({ length: workerCount }, () => worker()));
-        if (signal.aborted) return;
-        if (failures.length > 0) {
-            const failedLegs = failures.map(({ legIndex }) => legIndex + 1).join(", ");
-            throw new Error(`구간 ${failedLegs}의 고도 조회 실패: ${failures[0].error.message}`);
-        }
-    }
-
-    async fetchAscentByLegs(signal) {
-        const heightProfile = await this.fetchHeightProfile(this.routeCoordinates, signal);
-        const legBoundaries = [];
-        let distance = 0;
-        this.routeLegs.forEach(leg => {
-            for (let index = 1; index < leg.length; index++) {
-                distance += distanceMeters(leg[index - 1], leg[index]);
-            }
-            legBoundaries.push(distance);
-        });
-
-        const ascents = this.routeLegs.map(() => 0);
-        for (let index = 1; index < heightProfile.length; index++) {
-            const elevationChange = heightProfile[index][1] - heightProfile[index - 1][1];
-            if (elevationChange <= 2) continue;
-
-            const midpoint = (heightProfile[index][0] + heightProfile[index - 1][0]) / 2;
-            const legIndex = legBoundaries.findIndex(boundary => midpoint <= boundary);
-            ascents[legIndex < 0 ? ascents.length - 1 : legIndex] += elevationChange;
-        }
-        return ascents;
-    }
-
-    async fetchHeightProfile(coordinates, signal) {
-        if (coordinates.length < 2) throw new Error("고도를 계산할 경로가 없습니다.");
-        const shape = sampleCoordinatesByDistance(coordinates).map(([lon, lat]) => ({ lat, lon }));
-        const response = await fetch(HEIGHT_URL, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ shape, range: true }),
-            signal
-        });
-        if (!response.ok) throw new Error(`고도 서버 오류 (${response.status})`);
-
-        const data = await response.json();
-        if (data.error) {
-            const message = typeof data.error === "string"
-                ? data.error
-                : data.error.message || JSON.stringify(data.error);
-            throw new Error(message);
-        }
-        if (!Array.isArray(data.range_height) || data.range_height.length < 2) {
-            throw new Error("고도 정보를 찾을 수 없습니다.");
-        }
-
-        return data.range_height.map(point => {
-            if (
-                !Array.isArray(point)
-                || point.length < 2
-                || point[0] == null
-                || point[1] == null
-            ) {
-                throw new Error("고도 정보가 올바르지 않습니다.");
-            }
-            const distance = Number(point[0]);
-            const elevation = Number(point[1]);
-            if (!Number.isFinite(distance) || !Number.isFinite(elevation)) {
-                throw new Error("고도 정보가 올바르지 않습니다.");
-            }
-            return [distance, elevation];
-        });
-    }
-
-    async fetchAscent(coordinates, signal) {
-        const heightProfile = await this.fetchHeightProfile(coordinates, signal);
-        let ascent = 0;
-        for (let index = 1; index < heightProfile.length; index++) {
-            const elevationChange = heightProfile[index][1] - heightProfile[index - 1][1];
-            if (elevationChange > 2) ascent += elevationChange;
-        }
-        return ascent;
     }
 
     renderSummary() {
@@ -1509,9 +1381,6 @@ export class RouteMakerControl {
         }
         if (Number.isFinite(this.routeMetrics.duration)) {
             parts.push(`약 ${formatDuration(this.routeMetrics.duration)}`);
-        }
-        if (Number.isFinite(this.routeMetrics.ascent)) {
-            parts.push(`상승 고도 ${Math.round(this.routeMetrics.ascent)} m`);
         }
         this.summaryElement.textContent = parts.join(" · ");
     }
@@ -1542,7 +1411,15 @@ export class RouteMakerControl {
     }
 
     ensureViaWaypointImage() {
-        if (this.map.hasImage(VIA_MARKER_IMAGE_ID)) return;
+        if (!this.map.hasImage(VIA_MARKER_IMAGE_ID)) {
+            this.addViaWaypointImage(VIA_MARKER_IMAGE_ID, "#ffffff", ROUTE_COLOR);
+        }
+        if (!this.map.hasImage(VIA_MARKER_HOVER_IMAGE_ID)) {
+            this.addViaWaypointImage(VIA_MARKER_HOVER_IMAGE_ID, "#ff1744", "#ff1744");
+        }
+    }
+
+    addViaWaypointImage(imageId, borderColor, innerColor) {
         const canvas = document.createElement("canvas");
         canvas.width = 40;
         canvas.height = 40;
@@ -1551,12 +1428,12 @@ export class RouteMakerControl {
 
         context.translate(canvas.width / 2, canvas.height / 2);
         context.rotate(Math.PI / 4);
-        context.fillStyle = "#ffffff";
+        context.fillStyle = borderColor;
         context.fillRect(-13, -13, 26, 26);
-        context.fillStyle = ROUTE_COLOR;
+        context.fillStyle = innerColor;
         context.fillRect(-9, -9, 18, 18);
         this.map.addImage(
-            VIA_MARKER_IMAGE_ID,
+            imageId,
             context.getImageData(0, 0, canvas.width, canvas.height),
             { pixelRatio: 2 }
         );
@@ -1667,7 +1544,12 @@ export class RouteMakerControl {
                 filter: ["!=", ["get", "kind"], "via"],
                 paint: {
                     "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 6, 16, 10],
-                    "circle-color": "#ffffff"
+                    "circle-color": [
+                        "case",
+                        ["==", ["get", "hover"], true],
+                        "#ff1744",
+                        "#ffffff"
+                    ]
                 }
             });
         }
@@ -1703,6 +1585,18 @@ export class RouteMakerControl {
                 }
             });
         }
+        if (!this.map.getLayer(HOVER_BORDER_LAYER_ID)) {
+            this.map.addLayer({
+                id: HOVER_BORDER_LAYER_ID,
+                type: "line",
+                source: HOVER_SOURCE_ID,
+                layout: { "line-join": "round", "line-cap": "round" },
+                paint: {
+                    "line-color": "#ff1744",
+                    "line-width": ["interpolate", ["linear"], ["zoom"], 5, 6, 12, 8]
+                }
+            });
+        }
         if (!this.map.getLayer(HOVER_LINE_LAYER_ID)) {
             this.map.addLayer({
                 id: HOVER_LINE_LAYER_ID,
@@ -1721,9 +1615,9 @@ export class RouteMakerControl {
                 type: "line",
                 source: DRAG_PREVIEW_SOURCE_ID,
                 paint: {
-                    "line-color": ROUTE_COLOR,
+                    "line-color": "#ff1744",
                     "line-width": ["interpolate", ["linear"], ["zoom"], 9, 3, 16, 5],
-                    "line-opacity": 0.55,
+                    "line-opacity": 1,
                     "line-dasharray": [1, 1]
                 }
             });
@@ -1761,6 +1655,8 @@ export class RouteMakerControl {
                     "circle-color": "#ffffff",
                     "circle-stroke-color": [
                         "case",
+                        ["==", ["get", "hover"], true],
+                        "#ff1744",
                         ["==", ["get", "kind"], "start"],
                         "#F98D00",
                         "#ff1744"
@@ -1777,6 +1673,24 @@ export class RouteMakerControl {
                 filter: ["==", ["get", "kind"], "via"],
                 layout: {
                     "icon-image": VIA_MARKER_IMAGE_ID,
+                    "icon-size": ["interpolate", ["linear"], ["zoom"], 9, 0.6, 16, 1.03],
+                    "icon-allow-overlap": true,
+                    "icon-ignore-placement": true
+                }
+            });
+        }
+        if (!this.map.getLayer(VIA_WAYPOINT_HOVER_LAYER_ID)) {
+            this.map.addLayer({
+                id: VIA_WAYPOINT_HOVER_LAYER_ID,
+                type: "symbol",
+                source: WAYPOINT_SOURCE_ID,
+                filter: [
+                    "all",
+                    ["==", ["get", "kind"], "via"],
+                    ["==", ["get", "hover"], true]
+                ],
+                layout: {
+                    "icon-image": VIA_MARKER_HOVER_IMAGE_ID,
                     "icon-size": ["interpolate", ["linear"], ["zoom"], 9, 0.6, 16, 1.03],
                     "icon-allow-overlap": true,
                     "icon-ignore-placement": true
@@ -1801,7 +1715,9 @@ export class RouteMakerControl {
                 };
             })
             .filter(feature => feature !== null);
-        const retainedRouteLeg = this.dragState?.retainedRouteLeg;
+        const retainedRouteLeg = !this.dragState?.moved
+            ? this.dragState?.retainedRouteLeg
+            : null;
         if (Array.isArray(retainedRouteLeg) && retainedRouteLeg.length >= 2) {
             features.push({
                 type: "Feature",
@@ -1858,7 +1774,9 @@ export class RouteMakerControl {
             coordinates.push(...leg.slice(1));
         });
         finishLine();
-        const retainedRouteLeg = this.dragState?.retainedRouteLeg;
+        const retainedRouteLeg = !this.dragState?.moved
+            ? this.dragState?.retainedRouteLeg
+            : null;
         if (Array.isArray(retainedRouteLeg) && retainedRouteLeg.length >= 2) {
             features.push({
                 type: "Feature",
@@ -1875,8 +1793,10 @@ export class RouteMakerControl {
             type: "FeatureCollection",
             features: this.waypoints.map((coordinates, index) => ({
                 type: "Feature",
+                id: index,
                 properties: {
                     index,
+                    hover: index === this.hoveredWaypointIndex,
                     kind: index === 0
                         ? "start"
                         : index === this.waypoints.length - 1
