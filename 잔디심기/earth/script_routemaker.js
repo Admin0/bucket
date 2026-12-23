@@ -145,6 +145,7 @@ export class RouteMakerControl {
                 <button type="button" data-action="undo" disabled title="실행취소" aria-label="실행취소"><span class="material-symbols-outlined">undo</span></button>
                 <button type="button" data-action="redo" disabled title="되돌리기" aria-label="되돌리기"><span class="material-symbols-outlined">redo</span></button>
                 <button type="button" data-action="export" disabled title="GPX 저장" aria-label="GPX 저장"><span class="material-symbols-outlined">download</span></button>
+                <button type="button" data-action="project" title="수정 가능한 경로 불러오기" aria-label="수정 가능한 경로 불러오기"><span class="material-symbols-outlined">upload_file</span></button>
             </div>`;
         this.panel = document.createElement("ul");
         this.panel.className = "route-maker-panel";
@@ -171,6 +172,7 @@ export class RouteMakerControl {
                         <button type="button" data-action="undo" disabled><span class="material-symbols-outlined" aria-hidden="true">undo</span> 실행취소</button>
                         <button type="button" data-action="redo" disabled><span class="material-symbols-outlined" aria-hidden="true">redo</span> 되돌리기</button>
                         <button type="button" data-action="export" disabled><span class="material-symbols-outlined" aria-hidden="true">download</span> GPX 저장</button>
+                        <button type="button" data-action="project"><span class="material-symbols-outlined" aria-hidden="true">upload_file</span> 수정 가능한 경로 불러오기</button>
                     </div>
                 </li>`;
 
@@ -182,6 +184,15 @@ export class RouteMakerControl {
         this.redoButton = this.panel.querySelector('[data-action="redo"]');
         this.clearButton = this.panel.querySelector('[data-action="clear"]');
         this.exportButton = this.panel.querySelector('[data-action="export"]');
+        this.projectButton = this.panel.querySelector('[data-action="project"]');
+        this.mobileProjectButton = this.container.querySelector('.route-maker-mobile-actions [data-action="project"]');
+        this.projectFileInput = document.createElement("input");
+        this.projectFileInput.type = "file";
+        this.projectFileInput.accept = ".json,.route.json,application/json";
+        this.projectFileInput.hidden = true;
+        this.container.appendChild(this.projectFileInput);
+        this.handleProjectFileChange = this.handleProjectFileChange.bind(this);
+        this.projectFileInput.addEventListener("change", this.handleProjectFileChange);
         this.mobileUndoButton = this.container.querySelector('.route-maker-mobile-actions [data-action="undo"]');
         this.mobileRedoButton = this.container.querySelector('.route-maker-mobile-actions [data-action="redo"]');
         this.mobileClearButton = this.container.querySelector('.route-maker-mobile-actions [data-action="clear"]');
@@ -245,6 +256,7 @@ export class RouteMakerControl {
         this.panel?.removeEventListener("click", this.handleControlClick);
         this.contextMenu?.removeEventListener("click", this.handleContextMenuClick);
         this.profileSelect?.removeEventListener("change", this.handleProfileChange);
+        this.projectFileInput?.removeEventListener("change", this.handleProjectFileChange);
         this.resultsContainer?.classList.remove("route-maker-open");
         if (this.resultsContainer && this.resultsPanelWasOpen === false) {
             this.resultsContainer.classList.remove("on");
@@ -360,6 +372,9 @@ export class RouteMakerControl {
             this.clearRoute();
         } else if (action === "export") {
             this.exportGpx();
+        } else if (action === "project") {
+            if (this.waypoints.length > 0) this.exportEditableRoute();
+            else this.projectFileInput.click();
         }
     }
 
@@ -432,6 +447,10 @@ export class RouteMakerControl {
     }
 
     handleMapMouseMove(event) {
+        if (!this.active) {
+            this.clearRouteHover();
+            return;
+        }
         if (!this.dragState && !this.pendingLineDrag) {
             const waypoint = this.getWaypointAtPoint(event.point);
             if (waypoint) {
@@ -441,10 +460,6 @@ export class RouteMakerControl {
                 return;
             }
             this.clearWaypointHover();
-            this.updateRouteHover(event);
-            return;
-        }
-        if (!this.active) {
             this.updateRouteHover(event);
             return;
         }
@@ -532,6 +547,10 @@ export class RouteMakerControl {
     }
 
     updateRouteHover(event) {
+        if (!this.active) {
+            this.clearRouteHover();
+            return;
+        }
         const hasRouteGeometry = this.routeLegs.some(
             coordinates => Array.isArray(coordinates) && coordinates.length >= 2
         );
@@ -1038,6 +1057,15 @@ export class RouteMakerControl {
         this.mobileRedoButton.disabled = !canRedo;
         this.mobileClearButton.disabled = !canClear;
         this.mobileExportButton.disabled = !canExport;
+        const hasRoute = this.waypoints.length > 0;
+        const label = hasRoute ? "수정 가능한 경로로 저장" : "수정 가능한 경로 불러오기";
+        const icon = hasRoute ? "save" : "draw";
+        for (const button of [this.projectButton, this.mobileProjectButton]) {
+            button.title = label;
+            button.setAttribute("aria-label", label);
+            button.querySelector(".material-symbols-outlined").textContent = icon;
+        }
+        this.projectButton.lastChild.textContent = ` ${label}`;
     }
 
     updateWaypoints() {
@@ -1415,7 +1443,7 @@ export class RouteMakerControl {
             this.addViaWaypointImage(VIA_MARKER_IMAGE_ID, "#ffffff", ROUTE_COLOR);
         }
         if (!this.map.hasImage(VIA_MARKER_HOVER_IMAGE_ID)) {
-            this.addViaWaypointImage(VIA_MARKER_HOVER_IMAGE_ID, "#ff1744", "#ff1744");
+            this.addViaWaypointImage(VIA_MARKER_HOVER_IMAGE_ID, "#ff1744", ROUTE_COLOR);
         }
     }
 
@@ -1544,12 +1572,7 @@ export class RouteMakerControl {
                 filter: ["!=", ["get", "kind"], "via"],
                 paint: {
                     "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 6, 16, 10],
-                    "circle-color": [
-                        "case",
-                        ["==", ["get", "hover"], true],
-                        "#ff1744",
-                        "#ffffff"
-                    ]
+                    "circle-color": ["case", ["==", ["get", "hover"], true], "#ff1744", "#ffffff"]
                 }
             });
         }
@@ -1593,9 +1616,9 @@ export class RouteMakerControl {
                 layout: { "line-join": "round", "line-cap": "round" },
                 paint: {
                     "line-color": "#ff1744",
-                    "line-width": ["interpolate", ["linear"], ["zoom"], 5, 6, 12, 8]
+                    "line-width": ["interpolate", ["linear"], ["zoom"], 5, 8, 12, 10]
                 }
-            });
+            }, LINE_LAYER_ID);
         }
         if (!this.map.getLayer(HOVER_LINE_LAYER_ID)) {
             this.map.addLayer({
@@ -1605,7 +1628,8 @@ export class RouteMakerControl {
                 layout: { "line-join": "round", "line-cap": "round" },
                 paint: {
                     "line-color": "#ff1744",
-                    "line-width": ["interpolate", ["linear"], ["zoom"], 9, 3, 16, 5]
+                    "line-width": ["interpolate", ["linear"], ["zoom"], 9, 3, 16, 5],
+                    "line-opacity": 0
                 }
             });
         }
@@ -1652,15 +1676,8 @@ export class RouteMakerControl {
                 filter: ["!=", ["get", "kind"], "via"],
                 paint: {
                     "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 2, 16, 3],
-                    "circle-color": "#ffffff",
-                    "circle-stroke-color": [
-                        "case",
-                        ["==", ["get", "hover"], true],
-                        "#ff1744",
-                        ["==", ["get", "kind"], "start"],
-                        "#F98D00",
-                        "#ff1744"
-                    ],
+                    "circle-color": ["case", ["==", ["get", "hover"], true], "#ff1744", "#ffffff"],
+                    "circle-stroke-color": ["case", ["==", ["get", "kind"], "start"], "#F98D00", "#ff1744"],
                     "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 9, 2, 16, 5]
                 }
             });
@@ -1843,6 +1860,73 @@ export class RouteMakerControl {
                 && this.routeCoordinates[this.routeCoordinates.length - 1][1] === leg[0][1];
             this.routeCoordinates.push(...(startsAtPreviousEnd ? leg.slice(1) : leg));
         });
+    }
+
+    exportEditableRoute() {
+        if (this.waypoints.length === 0) return;
+        const payload = {
+            format: "jandi-earth-editable-route",
+            version: 1,
+            savedAt: new Date().toISOString(),
+            route: this.captureSnapshot()
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "editable-route.route.json";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        this.setStatus("수정 가능한 경로 파일을 저장했습니다.");
+    }
+
+    async handleProjectFileChange(event) {
+        const file = event.target.files?.[0];
+        event.target.value = "";
+        if (!file) return;
+        if (this.waypoints.length > 0) {
+            this.setStatus("기존 경로를 초기화한 뒤 파일을 불러오세요.", true);
+            return;
+        }
+        try {
+            if (file.size > 20 * 1024 * 1024) throw new Error("파일 크기는 20MB 이하여야 합니다.");
+            const payload = JSON.parse(await file.text());
+            if (this.waypoints.length > 0) throw new Error("불러오는 동안 경로가 생성되었습니다. 초기화 후 다시 시도하세요.");
+            if (payload?.format !== "jandi-earth-editable-route" || payload.version !== 1) {
+                throw new Error("지원하지 않는 경로 파일 형식입니다.");
+            }
+            const route = payload.route;
+            const validPoint = point => Array.isArray(point) && point.length === 2
+                && point.every(Number.isFinite) && Math.abs(point[0]) <= 180 && Math.abs(point[1]) <= 90;
+            const count = route?.waypoints?.length;
+            if (!Number.isInteger(count) || count < 1 || count > 10000
+                || !route.waypoints.every(validPoint)
+                || ![route.routeLegs, route.routeLegKeys, route.routeLegMetrics, route.routeLegModes]
+                    .every(array => Array.isArray(array) && array.length === count - 1)
+                || !route.routeLegs.every(leg => leg === null || (Array.isArray(leg) && leg.length >= 2 && leg.every(validPoint)))
+                || !route.routeLegKeys.every(key => key === null || typeof key === "string")
+                || !route.routeLegMetrics.every(metric => metric === null || (typeof metric === "object" && !Array.isArray(metric)))
+                || !route.routeLegModes.every(mode => mode === "route" || mode === "straight")
+                || !["pedestrian", "bicycle"].includes(route.profile)) {
+                throw new Error("경로 데이터가 올바르지 않습니다.");
+            }
+            this.undoStack = [];
+            this.redoStack = [];
+            this.restoreSnapshot({
+                ...route,
+                routeMetrics: null,
+                routeLegMetrics: route.routeLegMetrics.map(metric => metric ? {
+                    distance: Number.isFinite(metric.distance) ? metric.distance : null,
+                    duration: Number.isFinite(metric.duration) ? metric.duration : null,
+                    fallback: metric.fallback === true
+                } : null)
+            });
+            if (this.waypoints.length < 2) this.setStatus("경로를 불러왔습니다. 이어서 편집할 수 있습니다.");
+        } catch (error) {
+            this.setStatus(`경로 불러오기 실패: ${error.message}`, true);
+        }
     }
 
     exportGpx() {
