@@ -12,6 +12,7 @@ const styleValueFile = "style_theme_values.json";
 const style_maptilerlight = "https://api.maptiler.com/maps/019d5607-c62e-736d-adde-04f8f879a22b/style.json?key=Bdy6sMAQwxQOz1O2ur6a";
 const style_maptilerdark = "https://api.maptiler.com/maps/019c17e7-c33a-70d9-ac59-ac40754b0df4/style.json?key=Bdy6sMAQwxQOz1O2ur6a";
 const freeServiceStorageKey = "earth.useFreeService";
+const locationStorageKey = "earth.lastLocation";
 
 async function loadThemedFreeStyle(theme) {
     const [styleResponse, valueResponse] = await Promise.all([
@@ -157,8 +158,8 @@ class EarthControl {
         container: "map",
         style: initialStyleUrl,
         transformRequest: (url) => ({ url: url.startsWith(`${mountainSpriteUrl}@2x.`) ? url.replace("@2x.", ".") : url }),
-        center: [127.5, 36],
-        zoom: 8,
+        center: localStorage.getItem(locationStorageKey) ? JSON.parse(localStorage.getItem(locationStorageKey)) : [127.024792, 37.504295],
+        zoom: 12,
         maxZoom: 20,
         minZoom: 3,
         maxPitch: 85
@@ -168,23 +169,32 @@ class EarthControl {
         .addControl(new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true, showUserHeading: true }), 'bottom-right')
         .addControl(new RouteMakerControl(), 'bottom-right');
 
-    async function centerOnGrantedLocation() {
-        if (!navigator.geolocation || !navigator.permissions?.query) return;
-
-        let permission;
-        try {
-            permission = await navigator.permissions.query({ name: "geolocation" });
-        } catch (error) {
-            console.warn("현재 위치 권한 상태를 확인하지 못했습니다:", error);
-            return;
-        }
-
-        if (permission.state !== "granted") return;
+    // 저장된 위치를 먼저 적용한 후 GPS 위치로 업데이트
+    function initializeMapLocation() {
+        if (!navigator.geolocation) return;
 
         navigator.geolocation.getCurrentPosition(
-            ({ coords }) => map.setCenter([coords.longitude, coords.latitude]),
-            error => console.warn("현재 위치를 가져오지 못했습니다:", error),
-            { maximumAge: 0, timeout: 10_000 }
+            ({ coords }) => {
+                const currentLocation = [
+                    coords.longitude,
+                    coords.latitude
+                ];
+
+                localStorage.setItem(
+                    locationStorageKey,
+                    JSON.stringify(currentLocation)
+                );
+
+                map.setCenter(currentLocation);
+            },
+            error => {
+                console.warn("현재 위치를 가져오지 못했습니다:", error);
+            },
+            {
+                enableHighAccuracy: true,
+                maximumAge: 0,
+                timeout: 10000
+            }
         );
     }
 
@@ -494,7 +504,7 @@ class EarthControl {
 
     map.on("load", () => {
         map.setProjection({ type: "globe" });
-        centerOnGrantedLocation();
+        initializeMapLocation();
         if (useFreeService) {
             map.getCanvas().style.backgroundColor = themeValues.sky;
             map.setSky({

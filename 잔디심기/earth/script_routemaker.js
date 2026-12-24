@@ -416,6 +416,27 @@ export class RouteMakerControl {
         this.calculateRoute();
     }
 
+    appendWaypoint(coordinates) {
+        if (!Array.isArray(coordinates) || coordinates.length < 2) return;
+        this.pushHistory();
+        if (this.waypoints.length > 0) {
+            this.routeLegs.push(null);
+            this.routeLegKeys.push(null);
+            this.routeLegMetrics.push(null);
+            this.routeLegModes.push("route");
+        }
+        this.waypoints.push([
+            Number(coordinates[0].toFixed(6)),
+            Number(coordinates[1].toFixed(6))
+        ]);
+        this.updateWaypoints();
+        if (this.waypoints.length < 2) {
+            this.setStatus("도착점을 추가하려면 지도를 한 번 더 클릭하세요.");
+            return;
+        }
+        this.calculateRoute();
+    }
+
     handleMapMouseDown(event) {
         if (
             !this.active
@@ -676,10 +697,10 @@ export class RouteMakerControl {
         if (!this.dragState && !this.pendingLineDrag) return;
 
         const dragState = this.dragState;
+        const pendingLineDrag = this.pendingLineDrag;
         const shouldRecalculate = Boolean(dragState?.moved);
         this.dragState = null;
         this.pendingLineDrag = null;
-
         if (dragState?.isInsertingWaypoint && !dragState.moved && dragState.preInsertSnapshot) {
             this.restoreSnapshot(dragState.preInsertSnapshot);
         }
@@ -692,7 +713,14 @@ export class RouteMakerControl {
         this.map.getCanvas().style.cursor = this.active ? "crosshair" : "";
         this.clearRouteHover(true);
 
-        if (shouldRecalculate) this.calculateRoute();
+        if (shouldRecalculate) {
+            this.calculateRoute();
+        } else if (dragState && !dragState.moved && !dragState.isInsertingWaypoint) {
+            const clickedPoint = this.waypoints[dragState.waypointIndex];
+            if (clickedPoint) this.appendWaypoint([...clickedPoint]);
+        } else if (pendingLineDrag?.nearest?.coordinates) {
+            this.appendWaypoint([...pendingLineDrag.nearest.coordinates]);
+        }
         window.setTimeout(() => {
             this.suppressNextMapClick = false;
         }, 0);
@@ -797,10 +825,19 @@ export class RouteMakerControl {
                 icon: "route",
                 label: "경로로 전환"
             };
+        const actions = [modeAction];
+        if (this.isLoopRoute()) {
+            actions.push({
+                action: "set-start-here",
+                icon: "flag",
+                label: "시작 위치를 여기로 변경"
+            });
+        }
         this.showContextMenu(event.point, {
             type: "leg",
-            index: nearest.legIndex
-        }, [modeAction]);
+            index: nearest.legIndex,
+            coordinates: nearest.coordinates
+        }, actions);
     }
 
     showContextMenu(point, context, actions) {
@@ -841,6 +878,8 @@ export class RouteMakerControl {
             this.removeWaypointAt(context.index);
         } else if (menuAction === "set-leg-mode" && context.type === "leg") {
             this.setRouteLegMode(context.index, mode);
+        } else if (menuAction === "set-start-here" && context.type === "leg") {
+            this.setStartPointAt(context.index, context.coordinates);
         }
     }
 
@@ -918,6 +957,248 @@ export class RouteMakerControl {
         this.updateRouteLine();
         this.updateView();
         this.calculateRoute();
+    }
+
+    isLoopRoute() {
+        if (this.waypoints.length < 3) return false;
+        const first = this.waypoints[0];
+        const last = this.waypoints[this.waypoints.length - 1];
+        if (!first || !last) return false;
+        return distanceMeters(first, last) < 500;
+    }
+
+    findClosestVertexOnCoordinates(coords, target) {
+        let bestIdx = 0;
+        let bestDist = Infinity;
+        for (let i = 0; i < coords.length; i++) {
+            const d = distanceMeters(coords[i], target);
+            if (d < bestDist) {
+                bestDist = d;
+                bestIdx = i;
+            }
+        }
+        return bestIdx;
+    }
+
+    sliceCoordinatesBetween(coords, startCoord, endCoord) {
+        if (!Array.isArray(coords) || coords.length < 2) {
+            return [[...startCoord], [...endCoord]];
+        }
+        const sIdx = this.findClosestVertexOnCoordinates(coords, startCoord);
+        const eIdx = this.findClosestVertexOnCoordinates(coords, endCoord);
+        let segment;
+        if (sIdx <= eIdx) {
+            segment = coords.slice(sIdx, eIdx + 1).map(p => [...p]);
+        } else {
+            segment = [
+                ...coords.slice(sIdx).map(p => [...p]),
+                ...coords.slice(1, eIdx + 1).map(p => [...p])
+            ];
+        }
+        if (segment.length === 0) return [[...startCoord], [...endCoord]];
+        segment[0] = [...startCoord];
+        segment[segment.length - 1] = [...endCoord];
+        return segment;
+    }
+
+    async setStartPointAt(legIndex, coordinates) {
+        if (
+            !this.isLoopRoute()
+            || legIndex < 0
+            || legIndex >= this.waypoints.length - 1
+            || !Array.isArray(coordinates)
+            || coordinates.length < 2
+        ) {
+            return;
+        }
+
+        const newStart = [
+            Number(coordinates[0].toFixed(6)),
+            Number(coordinates[1].toFixed(6))
+        ];
+
+        this.pushHistory();
+        this.abortRouteRequest();
+        this.clearRouteHover();
+
+        const oldFirst = this.waypoints[0];
+        const oldLast = this.waypoints[this.waypoints.length - 1];
+        const wasExactLoop = oldFirst && oldLast && oldFirst[0] === oldLast[0] && oldFirst[1] === oldLast[1];
+        const needsClosingRoute = !wasExactLoop && oldFirst && oldLast;
+
+        const prevMetrics = this.routeMetrics ? { ...this.routeMetrics } : null;
+        const rawLegs = this.routeLegs.map(leg => (
+            Array.isArray(leg) && leg.length >= 2 ? leg.map(p => [...p]) : null
+        ));
+
+        // Build closed loop coordinates (connecting end back to start if needed)
+        const loopCoords = [];
+        rawLegs.forEach(leg => {
+            if (!leg) return;
+            if (loopCoords.length === 0) {
+                loopCoords.push(...leg);
+            } else {
+                const lastPt = loopCoords[loopCoords.length - 1];
+                const startSame = lastPt[0] === leg[0][0] && lastPt[1] === leg[0][1];
+                loopCoords.push(...(startSame ? leg.slice(1) : leg));
+            }
+        });
+        if (loopCoords.length >= 2) {
+            const firstPt = loopCoords[0];
+            const lastPt = loopCoords[loopCoords.length - 1];
+            if (firstPt[0] !== lastPt[0] || firstPt[1] !== lastPt[1]) {
+                loopCoords.push([...firstPt]);
+            }
+        }
+
+        const splitIdx = loopCoords.length >= 2
+            ? this.findClosestVertexOnCoordinates(loopCoords, newStart)
+            : 0;
+
+        const rotatedLoop = loopCoords.length >= 2
+            ? [
+                [...newStart],
+                ...loopCoords.slice(splitIdx + 1).map(p => [...p]),
+                ...loopCoords.slice(1, splitIdx + 1).map(p => [...p]),
+                [...newStart]
+            ]
+            : [[...newStart], [...newStart]];
+
+        const inner = wasExactLoop ? this.waypoints.slice(0, -1) : this.waypoints.slice();
+
+        const newWaypoints = [
+            [...newStart],
+            ...inner.slice(legIndex + 1).map(p => [...p]),
+            ...inner.slice(0, legIndex + 1).map(p => [...p]),
+            [...newStart]
+        ];
+
+        const newLegs = [];
+        const newModes = [];
+        const totalLoopLen = Math.max(getCoordinatesLength(rotatedLoop), 1e-6);
+        const totalPrevDist = prevMetrics && Number.isFinite(prevMetrics.distance)
+            ? prevMetrics.distance
+            : totalLoopLen / 1000;
+        const totalPrevDur = prevMetrics && Number.isFinite(prevMetrics.duration)
+            ? prevMetrics.duration
+            : null;
+
+        for (let i = 0; i < newWaypoints.length - 1; i++) {
+            const segStart = newWaypoints[i];
+            const segEnd = newWaypoints[i + 1];
+            const segCoords = this.sliceCoordinatesBetween(rotatedLoop, segStart, segEnd);
+            newLegs.push(segCoords);
+            newModes.push(this.routeLegModes[i] || "route");
+        }
+
+        const legLengths = newLegs.map(leg => getCoordinatesLength(leg));
+        const sumLegLengths = Math.max(legLengths.reduce((a, b) => a + b, 0), 1e-6);
+
+        this.waypoints = newWaypoints;
+        this.routeLegs = newLegs;
+        this.routeLegModes = newModes;
+        this.routeLegKeys = newWaypoints.slice(0, -1).map((_, i) => this.getRouteLegKey(i));
+        this.routeLegMetrics = legLengths.map(len => {
+            const ratio = len / sumLegLengths;
+            return {
+                distance: totalPrevDist * ratio,
+                duration: totalPrevDur !== null ? totalPrevDur * ratio : null,
+                fallback: false
+            };
+        });
+
+        this.routeMetrics = {
+            distance: totalPrevDist,
+            duration: totalPrevDur
+        };
+        this.renderSummary();
+        this.updateSources();
+
+        if (!needsClosingRoute) {
+            this.setStatus("순환 경로의 시작 위치를 변경했습니다.");
+            return;
+        }
+
+        // Fetch actual routed path for the previously open closing segment (oldLast -> oldFirst)
+        const originalClosingLegIndex = rawLegs.length;
+        const controller = new AbortController();
+        this.requestController = controller;
+        this.setStatus("시작·끝 연결 구간 경로를 불러오는 중...");
+
+        try {
+            const data = await this.fetchRouteSegment([oldLast, oldFirst], controller.signal);
+            if (this.requestController !== controller) return;
+
+            const route = data.routes?.[0];
+            const coords = route?.geometry?.coordinates;
+            if (route?.geometry?.type !== "LineString" || !Array.isArray(coords) || coords.length < 2) {
+                return;
+            }
+            const parsedClosing = coords.map(([lon, lat]) => [Number(lon), Number(lat)]);
+            const leg = route.legs?.[0];
+            const closingDistKm = Number.isFinite(Number(leg?.distance ?? route.distance))
+                ? Number(leg?.distance ?? route.distance) / 1000
+                : getCoordinatesLength(parsedClosing) / 1000;
+            const closingDur = Number.isFinite(Number(leg?.duration ?? route.duration))
+                ? Number(leg?.duration ?? route.duration)
+                : null;
+
+            const allOriginalLegs = [...rawLegs, parsedClosing];
+            const rebuiltLoop = [];
+            allOriginalLegs.forEach(legCoords => {
+                if (!Array.isArray(legCoords) || legCoords.length < 2) return;
+                if (rebuiltLoop.length === 0) {
+                    rebuiltLoop.push(...legCoords);
+                } else {
+                    const lastPt = rebuiltLoop[rebuiltLoop.length - 1];
+                    const same = lastPt[0] === legCoords[0][0] && lastPt[1] === legCoords[0][1];
+                    rebuiltLoop.push(...(same ? legCoords.slice(1) : legCoords));
+                }
+            });
+
+            if (rebuiltLoop.length >= 2) {
+                const firstPt = rebuiltLoop[0];
+                const lastPt = rebuiltLoop[rebuiltLoop.length - 1];
+                if (firstPt[0] !== lastPt[0] || firstPt[1] !== lastPt[1]) {
+                    rebuiltLoop.push([...firstPt]);
+                }
+                const newSplitIdx = this.findClosestVertexOnCoordinates(rebuiltLoop, newStart);
+                const newRotated = [
+                    [...newStart],
+                    ...rebuiltLoop.slice(newSplitIdx + 1).map(p => [...p]),
+                    ...rebuiltLoop.slice(1, newSplitIdx + 1).map(p => [...p]),
+                    [...newStart]
+                ];
+                this.routeLegs = this.waypoints.slice(0, -1).map((segStart, i) => (
+                    this.sliceCoordinatesBetween(newRotated, segStart, this.waypoints[i + 1])
+                ));
+                const oldClosingDist = this.routeLegMetrics[originalClosingLegIndex]?.distance ?? 0;
+                const oldClosingDur = this.routeLegMetrics[originalClosingLegIndex]?.duration ?? 0;
+                const diffDist = closingDistKm - oldClosingDist;
+                this.routeLegMetrics[originalClosingLegIndex] = {
+                    distance: closingDistKm,
+                    duration: closingDur,
+                    fallback: false
+                };
+                if (this.routeMetrics && Number.isFinite(this.routeMetrics.distance)) {
+                    this.routeMetrics.distance = Math.max(0, this.routeMetrics.distance + diffDist);
+                }
+                if (closingDur !== null && this.routeMetrics && Number.isFinite(this.routeMetrics.duration)) {
+                    this.routeMetrics.duration = Math.max(0, this.routeMetrics.duration + (closingDur - oldClosingDur));
+                }
+                this.renderSummary();
+                this.updateSources();
+            }
+            this.setStatus("순환 경로의 시작 위치를 변경했습니다.");
+        } catch (error) {
+            if (error.name === "AbortError" || this.requestController !== controller) return;
+            this.setStatus("순환 경로의 시작 위치를 변경했습니다.");
+        } finally {
+            if (this.requestController === controller) {
+                this.requestController = null;
+                this.updateView();
+            }
+        }
     }
 
     getWaypointAtPoint(point) {
@@ -1049,6 +1330,7 @@ export class RouteMakerControl {
         const canRedo = this.redoStack.length > 0;
         const canClear = this.waypoints.length > 0;
         const canExport = this.isRouteCurrent();
+        const hasWaypoints = this.waypoints.length > 0;
         this.undoButton.disabled = !canUndo;
         this.redoButton.disabled = !canRedo;
         this.clearButton.disabled = !canClear;
@@ -1057,15 +1339,19 @@ export class RouteMakerControl {
         this.mobileRedoButton.disabled = !canRedo;
         this.mobileClearButton.disabled = !canClear;
         this.mobileExportButton.disabled = !canExport;
-        const hasRoute = this.waypoints.length > 0;
-        const label = hasRoute ? "수정 가능한 경로로 저장" : "수정 가능한 경로 불러오기";
-        const icon = hasRoute ? "save" : "draw";
-        for (const button of [this.projectButton, this.mobileProjectButton]) {
-            button.title = label;
-            button.setAttribute("aria-label", label);
-            button.querySelector(".material-symbols-outlined").textContent = icon;
+
+        const projectLabel = hasWaypoints ? "수정 가능한 경로 저장하기" : "수정 가능한 경로 불러오기";
+        const projectIcon = hasWaypoints ? "save" : "upload_file";
+        if (this.projectButton) {
+            this.projectButton.innerHTML = `<span class="material-symbols-outlined" aria-hidden="true">${projectIcon}</span> ${projectLabel}`;
+            this.projectButton.title = projectLabel;
+            this.projectButton.setAttribute("aria-label", projectLabel);
         }
-        this.projectButton.lastChild.textContent = ` ${label}`;
+        if (this.mobileProjectButton) {
+            this.mobileProjectButton.innerHTML = `<span class="material-symbols-outlined">${projectIcon}</span>`;
+            this.mobileProjectButton.title = projectLabel;
+            this.mobileProjectButton.setAttribute("aria-label", projectLabel);
+        }
     }
 
     updateWaypoints() {
@@ -1443,7 +1729,7 @@ export class RouteMakerControl {
             this.addViaWaypointImage(VIA_MARKER_IMAGE_ID, "#ffffff", ROUTE_COLOR);
         }
         if (!this.map.hasImage(VIA_MARKER_HOVER_IMAGE_ID)) {
-            this.addViaWaypointImage(VIA_MARKER_HOVER_IMAGE_ID, "#ff1744", ROUTE_COLOR);
+            this.addViaWaypointImage(VIA_MARKER_HOVER_IMAGE_ID, "#ffffff", "rgba(252, 82, 0, 0.5)");
         }
     }
 
@@ -1572,7 +1858,7 @@ export class RouteMakerControl {
                 filter: ["!=", ["get", "kind"], "via"],
                 paint: {
                     "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 6, 16, 10],
-                    "circle-color": ["case", ["==", ["get", "hover"], true], "#ff1744", "#ffffff"]
+                    "circle-color": "#ffffff"
                 }
             });
         }
@@ -1615,10 +1901,10 @@ export class RouteMakerControl {
                 source: HOVER_SOURCE_ID,
                 layout: { "line-join": "round", "line-cap": "round" },
                 paint: {
-                    "line-color": "#ff1744",
-                    "line-width": ["interpolate", ["linear"], ["zoom"], 5, 8, 12, 10]
+                    "line-color": "#ffffff",
+                    "line-width": ["interpolate", ["linear"], ["zoom"], 5, 6, 12, 8]
                 }
-            }, LINE_LAYER_ID);
+            });
         }
         if (!this.map.getLayer(HOVER_LINE_LAYER_ID)) {
             this.map.addLayer({
@@ -1627,9 +1913,9 @@ export class RouteMakerControl {
                 source: HOVER_SOURCE_ID,
                 layout: { "line-join": "round", "line-cap": "round" },
                 paint: {
-                    "line-color": "#ff1744",
-                    "line-width": ["interpolate", ["linear"], ["zoom"], 9, 3, 16, 5],
-                    "line-opacity": 0
+                    "line-color": ROUTE_COLOR,
+                    "line-opacity": 0.5,
+                    "line-width": ["interpolate", ["linear"], ["zoom"], 9, 3, 16, 5]
                 }
             });
         }
@@ -1639,9 +1925,9 @@ export class RouteMakerControl {
                 type: "line",
                 source: DRAG_PREVIEW_SOURCE_ID,
                 paint: {
-                    "line-color": "#ff1744",
+                    "line-color": "#fc5200",
                     "line-width": ["interpolate", ["linear"], ["zoom"], 9, 3, 16, 5],
-                    "line-opacity": 1,
+                    "line-opacity": 0.5,
                     "line-dasharray": [1, 1]
                 }
             });
@@ -1676,8 +1962,21 @@ export class RouteMakerControl {
                 filter: ["!=", ["get", "kind"], "via"],
                 paint: {
                     "circle-radius": ["interpolate", ["linear"], ["zoom"], 9, 2, 16, 3],
-                    "circle-color": ["case", ["==", ["get", "hover"], true], "#ff1744", "#ffffff"],
-                    "circle-stroke-color": ["case", ["==", ["get", "kind"], "start"], "#F98D00", "#ff1744"],
+                    "circle-color": "#ffffff",
+                    "circle-stroke-color": [
+                        "case",
+                        ["==", ["get", "hover"], true],
+                        ROUTE_COLOR,
+                        ["==", ["get", "kind"], "start"],
+                        "#F98D00",
+                        "#ff1744"
+                    ],
+                    "circle-stroke-opacity": [
+                        "case",
+                        ["==", ["get", "hover"], true],
+                        0.5,
+                        1
+                    ],
                     "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 9, 2, 16, 5]
                 }
             });
@@ -1862,77 +2161,74 @@ export class RouteMakerControl {
         });
     }
 
-    exportEditableRoute() {
-        if (this.waypoints.length === 0) return;
-        const payload = {
-            format: "jandi-earth-editable-route",
-            version: 1,
-            savedAt: new Date().toISOString(),
-            route: this.captureSnapshot()
-        };
-        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = "editable-route.route.json";
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-        this.setStatus("수정 가능한 경로 파일을 저장했습니다.");
-    }
-
-    async handleProjectFileChange(event) {
-        const file = event.target.files?.[0];
-        event.target.value = "";
-        if (!file) return;
-        if (this.waypoints.length > 0) {
-            this.setStatus("기존 경로를 초기화한 뒤 파일을 불러오세요.", true);
-            return;
-        }
+    async getAddressFromCoordinates(lat, lon) {
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+        const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&addressdetails=1&accept-language=ko,en`;
         try {
-            if (file.size > 20 * 1024 * 1024) throw new Error("파일 크기는 20MB 이하여야 합니다.");
-            const payload = JSON.parse(await file.text());
-            if (this.waypoints.length > 0) throw new Error("불러오는 동안 경로가 생성되었습니다. 초기화 후 다시 시도하세요.");
-            if (payload?.format !== "jandi-earth-editable-route" || payload.version !== 1) {
-                throw new Error("지원하지 않는 경로 파일 형식입니다.");
-            }
-            const route = payload.route;
-            const validPoint = point => Array.isArray(point) && point.length === 2
-                && point.every(Number.isFinite) && Math.abs(point[0]) <= 180 && Math.abs(point[1]) <= 90;
-            const count = route?.waypoints?.length;
-            if (!Number.isInteger(count) || count < 1 || count > 10000
-                || !route.waypoints.every(validPoint)
-                || ![route.routeLegs, route.routeLegKeys, route.routeLegMetrics, route.routeLegModes]
-                    .every(array => Array.isArray(array) && array.length === count - 1)
-                || !route.routeLegs.every(leg => leg === null || (Array.isArray(leg) && leg.length >= 2 && leg.every(validPoint)))
-                || !route.routeLegKeys.every(key => key === null || typeof key === "string")
-                || !route.routeLegMetrics.every(metric => metric === null || (typeof metric === "object" && !Array.isArray(metric)))
-                || !route.routeLegModes.every(mode => mode === "route" || mode === "straight")
-                || !["pedestrian", "bicycle"].includes(route.profile)) {
-                throw new Error("경로 데이터가 올바르지 않습니다.");
-            }
-            this.undoStack = [];
-            this.redoStack = [];
-            this.restoreSnapshot({
-                ...route,
-                routeMetrics: null,
-                routeLegMetrics: route.routeLegMetrics.map(metric => metric ? {
-                    distance: Number.isFinite(metric.distance) ? metric.distance : null,
-                    duration: Number.isFinite(metric.duration) ? metric.duration : null,
-                    fallback: metric.fallback === true
-                } : null)
-            });
-            if (this.waypoints.length < 2) this.setStatus("경로를 불러왔습니다. 이어서 편집할 수 있습니다.");
+            const response = await fetch(url);
+            if (!response.ok) return null;
+            const data = await response.json();
+            const address = data.address;
+            if (!address) return null;
+            return address.road || address.suburb || address.village || address.city || address.country || null;
         } catch (error) {
-            this.setStatus(`경로 불러오기 실패: ${error.message}`, true);
+            console.warn("Reverse geocoding failed:", error);
+            return null;
         }
     }
 
-    exportGpx() {
+    sanitizeFilenamePart(value) {
+        return String(value || "")
+            .trim()
+            .replace(/[\/:*?"<>|]/g, "")
+            .replace(/\s+/g, " ");
+    }
+
+    formatLocalDate(date = new Date()) {
+        const year = date.getFullYear();
+        const month = String(date.getMonth() + 1).padStart(2, "0");
+        const day = String(date.getDate()).padStart(2, "0");
+        return `${year}-${month}-${day}`;
+    }
+
+    getRouteDistanceKmForFilename() {
+        if (Number.isFinite(this.routeMetrics?.distance)) {
+            return this.routeMetrics.distance;
+        }
+        const legCount = this.waypoints.length - 1;
+        if (legCount >= 1) {
+            const metricDist = this.routeLegMetrics
+                .slice(0, legCount)
+                .reduce((sum, m) => sum + (Number.isFinite(m?.distance) ? m.distance : 0), 0);
+            if (metricDist > 0) return metricDist;
+            const geomDist = this.routeLegs
+                .slice(0, legCount)
+                .reduce((sum, leg) => sum + (Array.isArray(leg) && leg.length >= 2 ? getCoordinatesLength(leg) : 0), 0);
+            if (geomDist > 0) return geomDist / 1000;
+        }
+        return this.routeCoordinates.length >= 2 ? getCoordinatesLength(this.routeCoordinates) / 1000 : 0;
+    }
+
+    async buildRouteFilename(extension) {
+        const datePart = this.formatLocalDate();
+        const startCoord = this.waypoints[0] || this.routeCoordinates[0];
+        let startName = "";
+        if (Array.isArray(startCoord) && startCoord.length >= 2) {
+            const addressName = await this.getAddressFromCoordinates(startCoord[1], startCoord[0]);
+            if (addressName) startName = this.sanitizeFilenamePart(addressName);
+        }
+        const distanceKm = this.getRouteDistanceKmForFilename();
+        const distancePart = distanceKm > 0 ? `(${distanceKm.toFixed(1)} km)` : "";
+        const nameWithPlace = [datePart, startName || "route"].join(" ");
+        const baseName = distancePart ? `${nameWithPlace} ${distancePart}` : nameWithPlace;
+        return `${baseName}.${extension}`;
+    }
+
+    async exportGpx() {
         if (this.routeCoordinates.length < 2) return;
 
-        const trackName = "경로 만들기";
+        const filename = await this.buildRouteFilename("gpx");
+        const trackName = filename.replace(/\.gpx$/i, "");
         const trackPoints = this.routeCoordinates
             .map(([lon, lat]) => `      <trkpt lat="${lat.toFixed(7)}" lon="${lon.toFixed(7)}"></trkpt>`)
             .join("\n");
@@ -1949,10 +2245,119 @@ ${trackPoints}
         const url = URL.createObjectURL(new Blob([gpx], { type: "application/gpx+xml;charset=utf-8" }));
         const link = document.createElement("a");
         link.href = url;
-        link.download = "route.gpx";
+        link.download = filename;
         document.body.appendChild(link);
         link.click();
         link.remove();
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    async exportEditableRoute() {
+        const filename = await this.buildRouteFilename("json");
+        const payload = {
+            version: 1,
+            profile: this.profile,
+            waypoints: this.waypoints,
+            routeLegs: this.routeLegs,
+            routeLegKeys: this.routeLegKeys,
+            routeLegMetrics: this.routeLegMetrics,
+            routeLegModes: this.routeLegModes
+        };
+        const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" }));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    fitBoundsToLoadedRoute() {
+        if (!this.map || typeof this.map.fitBounds !== "function") return;
+
+        const points = [];
+        if (Array.isArray(this.routeLegs)) {
+            this.routeLegs.forEach(leg => {
+                if (Array.isArray(leg)) {
+                    leg.forEach(coord => {
+                        if (Array.isArray(coord) && coord.length >= 2) points.push(coord);
+                    });
+                }
+            });
+        }
+        if (points.length === 0 && Array.isArray(this.waypoints)) {
+            this.waypoints.forEach(coord => {
+                if (Array.isArray(coord) && coord.length >= 2) points.push(coord);
+            });
+        }
+        if (points.length === 0) return;
+
+        let minLng = Infinity;
+        let minLat = Infinity;
+        let maxLng = -Infinity;
+        let maxLat = -Infinity;
+        for (const [lng, lat] of points) {
+            if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
+            if (lng < minLng) minLng = lng;
+            if (lat < minLat) minLat = lat;
+            if (lng > maxLng) maxLng = lng;
+            if (lat > maxLat) maxLat = lat;
+        }
+        if (!Number.isFinite(minLng) || !Number.isFinite(minLat) || !Number.isFinite(maxLng) || !Number.isFinite(maxLat)) {
+            return;
+        }
+
+        const canvas = this.map.getCanvas?.();
+        const maxPadding = 256;
+        const padding = canvas
+            ? Math.min(maxPadding, Math.floor(Math.min(canvas.clientWidth, canvas.clientHeight) * 0.2))
+            : 120;
+
+        const fit = () => {
+            if (!this.map || typeof this.map.fitBounds !== "function") return;
+            if (minLng === maxLng && minLat === maxLat) {
+                this.map.easeTo?.({ center: [minLng, minLat], zoom: Math.max(this.map.getZoom?.() ?? 14, 14) });
+                return;
+            }
+            this.map.fitBounds(
+                [[minLng, minLat], [maxLng, maxLat]],
+                { padding, maxZoom: 15 }
+            );
+        };
+
+        if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+            window.requestAnimationFrame(fit);
+        } else {
+            fit();
+        }
+    }
+
+    async handleProjectFileChange(event) {
+        const file = event.target?.files?.[0];
+        if (!file) return;
+        try {
+            const data = JSON.parse(await file.text());
+            if (!Array.isArray(data.waypoints)) throw new Error("잘못된 경로 파일입니다.");
+            this.pushHistory();
+            this.abortRouteRequest();
+            this.clearRouteHover();
+            this.profile = data.profile === "bicycle" ? "bicycle" : "pedestrian";
+            if (this.profileSelect) this.profileSelect.value = this.profile;
+            this.waypoints = data.waypoints;
+            this.routeLegs = Array.isArray(data.routeLegs) ? data.routeLegs : [];
+            this.routeLegKeys = Array.isArray(data.routeLegKeys) ? data.routeLegKeys : [];
+            this.routeLegMetrics = Array.isArray(data.routeLegMetrics) ? data.routeLegMetrics : [];
+            this.routeLegModes = Array.isArray(data.routeLegModes) ? data.routeLegModes : [];
+            this.routeMetrics = null;
+            this.updateSources();
+            this.fitBoundsToLoadedRoute();
+            if (this.waypoints.length >= 2) this.calculateRoute();
+            else this.setStatus("도착점을 추가하려면 지도를 한 번 더 클릭하세요.");
+        } catch (error) {
+            this.setStatus(`경로 불러오기 실패: ${error.message}`, true);
+        } finally {
+            event.target.value = "";
+        }
     }
 }
