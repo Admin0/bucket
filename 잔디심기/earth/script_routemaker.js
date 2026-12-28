@@ -107,6 +107,9 @@ export class RouteMakerControl {
         this.dragPanWasEnabled = null;
         this.suppressNextMapClick = false;
         this.touchTapState = null;
+        this.longPressTimer = null;
+        this.contextMenuOpenedByTouch = false;
+        this.suppressNextContextMenu = false;
         this.hoveredLegIndex = null;
         this.hoveredWaypointIndex = null;
         this.resultsContainer = null;
@@ -239,6 +242,7 @@ export class RouteMakerControl {
     }
 
     onRemove() {
+        this.clearLongPressTimer();
         this.abortRouteRequest();
         this.clearRouteHover(true);
         this.map?.off("click", this.handleMapClick);
@@ -319,7 +323,9 @@ export class RouteMakerControl {
             || event.altKey
             || (!event.ctrlKey && !event.metaKey
                 && event.code !== "KeyQ"
-                && event.key.toLowerCase() !== "q")
+                && event.key.toLowerCase() !== "q"
+                && event.key !== "Delete"
+                && event.key !== "Escape")
         ) {
             return;
         }
@@ -334,11 +340,10 @@ export class RouteMakerControl {
 
         const isModifier = event.ctrlKey || event.metaKey;
         if (isModifier) {
-            if (!this.active) return;
             if (event.code === "KeyZ") {
                 event.preventDefault();
                 this.undo();
-            } else if (event.code === "KeyR") {
+            } else if (event.code === "KeyY") {
                 event.preventDefault();
                 this.redo();
             } else if (event.code === "KeyS") {
@@ -348,14 +353,22 @@ export class RouteMakerControl {
             return;
         }
 
-        if (this.active && (event.key === "Delete" || event.key === "Escape")) {
+        if (event.key === "Delete" && this.waypoints.length > 0) {
             event.preventDefault();
             this.clearRoute();
             return;
         }
 
-        event.preventDefault();
-        this.setActive(!this.active);
+        if (this.active && event.key === "Escape") {
+            event.preventDefault();
+            this.clearRoute();
+            return;
+        }
+
+        if (event.code === "KeyQ" || event.key.toLowerCase() === "q") {
+            event.preventDefault();
+            this.setActive(!this.active);
+        }
     }
 
     handleControlClick(event) {
@@ -389,7 +402,7 @@ export class RouteMakerControl {
 
     handleMapClick(event) {
         this.hideContextMenu();
-        if (this.suppressNextMapClick) {
+        if (this.suppressNextMapClick || this.contextMenuOpenedByTouch) {
             this.suppressNextMapClick = false;
             return;
         }
@@ -730,12 +743,34 @@ export class RouteMakerControl {
         this.clearRouteHover();
     }
 
+    clearLongPressTimer() {
+        if (this.longPressTimer !== null) {
+            window.clearTimeout(this.longPressTimer);
+            this.longPressTimer = null;
+        }
+    }
+
     handleMapTouchStart(event) {
         if (!this.active) return;
+        this.clearLongPressTimer();
+        const startPoint = { x: event.point.x, y: event.point.y };
         this.touchTapState = {
-            startPoint: { x: event.point.x, y: event.point.y }
+            startPoint,
+            longPressed: false
         };
         this.handleMapMouseDown(event);
+        this.longPressTimer = window.setTimeout(() => {
+            this.longPressTimer = null;
+            if (!this.touchTapState || !this.active) return;
+            this.touchTapState.longPressed = true;
+            this.contextMenuOpenedByTouch = true;
+            this.suppressNextMapClick = true;
+            this.dragState = null;
+            this.pendingLineDrag = null;
+            this.restoreDragPan();
+            this.map.getCanvas().style.cursor = this.active ? "crosshair" : "";
+            this.openContextMenuAt(event.point, event.originalEvent, { fromTouch: true });
+        }, 550);
         if (this.dragState || this.pendingLineDrag) {
             event.originalEvent?.preventDefault();
         }
@@ -747,8 +782,13 @@ export class RouteMakerControl {
             const deltaX = event.point.x - this.touchTapState.startPoint.x;
             const deltaY = event.point.y - this.touchTapState.startPoint.y;
             if (Math.hypot(deltaX, deltaY) > 8) {
+                this.clearLongPressTimer();
                 this.touchTapState = null;
             }
+        }
+        if (this.touchTapState?.longPressed) {
+            event.originalEvent?.preventDefault();
+            return;
         }
         this.handleMapMouseMove(event);
         if (this.dragState || this.pendingLineDrag) {
@@ -758,13 +798,35 @@ export class RouteMakerControl {
 
     handleMapTouchEnd(event) {
         if (!this.active) return;
+        this.clearLongPressTimer();
+        const tapState = this.touchTapState;
+        const wasLongPressed = Boolean(tapState?.longPressed);
         const shouldCreatePoint = Boolean(
-            this.touchTapState
+            tapState
+            && !wasLongPressed
             && !this.dragState
             && !this.pendingLineDrag
         );
-        const tapPoint = this.touchTapState?.startPoint;
+        const tapPoint = tapState?.startPoint;
         this.touchTapState = null;
+
+        if (wasLongPressed) {
+            this.dragState = null;
+            this.pendingLineDrag = null;
+            this.restoreDragPan();
+            this.map.getSource(DRAG_PREVIEW_SOURCE_ID)?.setData({
+                type: "FeatureCollection",
+                features: []
+            });
+            this.suppressNextMapClick = true;
+            window.setTimeout(() => {
+                this.suppressNextMapClick = false;
+                this.contextMenuOpenedByTouch = false;
+            }, 350);
+            event.originalEvent?.preventDefault();
+            return;
+        }
+
         this.handleMapMouseUp();
         if (shouldCreatePoint && tapPoint) {
             const lngLat = this.map.unproject([tapPoint.x, tapPoint.y]);
@@ -779,21 +841,29 @@ export class RouteMakerControl {
 
     handleMapContextMenu(event) {
         if (!this.active) return;
+        if (this.suppressNextContextMenu) {
+            this.suppressNextContextMenu = false;
+            event.originalEvent?.preventDefault();
+            return;
+        }
+        this.openContextMenuAt(event.point, event.originalEvent, { fromTouch: false });
+    }
 
-        const waypoint = this.getWaypointAtPoint(event.point);
+    openContextMenuAt(point, originalEvent, { fromTouch = false } = {}) {
+        const waypoint = this.getWaypointAtPoint(point);
         const waypointIndex = Number(waypoint?.properties?.index);
         if (
             Number.isInteger(waypointIndex)
             && waypointIndex >= 0
             && waypointIndex < this.waypoints.length
         ) {
-            event.originalEvent?.preventDefault();
+            originalEvent?.preventDefault();
             const label = waypointIndex === 0
                 ? "시작점 삭제"
                 : waypointIndex === this.waypoints.length - 1
                     ? "도착점 삭제"
                     : "경유지 삭제";
-            this.showContextMenu(event.point, {
+            this.showContextMenu(point, {
                 type: "waypoint",
                 index: waypointIndex
             }, [{
@@ -801,16 +871,17 @@ export class RouteMakerControl {
                 icon: "delete",
                 label
             }]);
+            if (!fromTouch) this.suppressNextContextMenu = true;
             return;
         }
 
-        const nearest = this.findNearestRoutePoint(event.point);
+        const nearest = this.findNearestRoutePoint(point);
         if (!nearest) {
             this.hideContextMenu();
             return;
         }
 
-        event.originalEvent?.preventDefault();
+        originalEvent?.preventDefault();
         const mode = this.routeLegModes[nearest.legIndex] || "route";
         const modeAction = mode === "route"
             ? {
@@ -833,11 +904,12 @@ export class RouteMakerControl {
                 label: "시작 위치를 여기로 변경"
             });
         }
-        this.showContextMenu(event.point, {
+        this.showContextMenu(point, {
             type: "leg",
             index: nearest.legIndex,
             coordinates: nearest.coordinates
         }, actions);
+        if (!fromTouch) this.suppressNextContextMenu = true;
     }
 
     showContextMenu(point, context, actions) {
@@ -1031,7 +1103,6 @@ export class RouteMakerControl {
             Array.isArray(leg) && leg.length >= 2 ? leg.map(p => [...p]) : null
         ));
 
-        // Build closed loop coordinates (connecting end back to start if needed)
         const loopCoords = [];
         rawLegs.forEach(leg => {
             if (!leg) return;
@@ -1119,7 +1190,6 @@ export class RouteMakerControl {
             return;
         }
 
-        // Fetch actual routed path for the previously open closing segment (oldLast -> oldFirst)
         const originalClosingLegIndex = rawLegs.length;
         const controller = new AbortController();
         this.requestController = controller;
@@ -1304,7 +1374,10 @@ export class RouteMakerControl {
             }
             this.resultsPanelWasOpen = null;
         }
-        if (!active) this.hideContextMenu();
+        if (!active) {
+            this.clearLongPressTimer();
+            this.hideContextMenu();
+        }
 
         this.active = active;
         this.map.routeMakerActive = active;

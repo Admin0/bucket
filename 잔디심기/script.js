@@ -75,7 +75,7 @@ function getWeekInfo(d) {
     d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
     const year = d.getUTCFullYear();
     const yearStart = new Date(Date.UTC(year, 0, 1));
-    const weekNo = Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
+    const weekNo = Math.min(52, Math.ceil(((d - yearStart) / 86400000 + 1) / 7));
     return { year, week: weekNo };
 }
 
