@@ -133,6 +133,7 @@ export class RouteMakerControl {
         this.handleControlClick = this.handleControlClick.bind(this);
         this.handleContextMenuClick = this.handleContextMenuClick.bind(this);
         this.handleProfileChange = this.handleProfileChange.bind(this);
+        this.handleLoadJsonEvent = this.handleLoadJsonEvent.bind(this);
     }
 
     onAdd(map) {
@@ -226,6 +227,7 @@ export class RouteMakerControl {
         this.map.on("touchmove", this.handleMapTouchMove);
         this.map.on("touchend", this.handleMapTouchEnd);
         this.map.on("style.load", this.handleStyleLoad);
+        this.map.on("route-maker-load-json", this.handleLoadJsonEvent);
         window.addEventListener("keydown", this.handleKeyDown);
 
         this.hoverTooltip = document.getElementById("tooltip");
@@ -255,6 +257,7 @@ export class RouteMakerControl {
         this.map?.off("touchmove", this.handleMapTouchMove);
         this.map?.off("touchend", this.handleMapTouchEnd);
         this.map?.off("style.load", this.handleStyleLoad);
+        this.map?.off("route-maker-load-json", this.handleLoadJsonEvent);
         window.removeEventListener("keydown", this.handleKeyDown);
         this.container?.removeEventListener("click", this.handleControlClick);
         this.panel?.removeEventListener("click", this.handleControlClick);
@@ -442,6 +445,36 @@ export class RouteMakerControl {
             Number(coordinates[0].toFixed(6)),
             Number(coordinates[1].toFixed(6))
         ]);
+        this.updateWaypoints();
+        if (this.waypoints.length < 2) {
+            this.setStatus("도착점을 추가하려면 지도를 한 번 더 클릭하세요.");
+            return;
+        }
+        this.calculateRoute();
+    }
+
+    // 임의의 점을 마지막 지점과 직선으로 연결
+    appendStraightWaypoint(coordinates) {
+        if (!Array.isArray(coordinates) || coordinates.length < 2) return;
+        this.pushHistory();
+        const point = [
+            Number(coordinates[0].toFixed(6)),
+            Number(coordinates[1].toFixed(6))
+        ];
+        const start = this.waypoints[this.waypoints.length - 1];
+        this.waypoints.push(point);
+        if (start) {
+            this.routeLegs.push([start, point]);
+            this.routeLegMetrics.push({
+                distance: distanceMeters(start, point) / 1000,
+                duration: null,
+                fallback: false
+            });
+            this.routeLegModes.push("straight");
+            // 키는 waypoints에 점을 넣은 뒤에 계산해야 함
+            // (먼저 계산하면 end가 없어 오류가 나고 straight만 남아 다음 구간에 붙음)
+            this.routeLegKeys.push(this.getRouteLegKey(this.routeLegKeys.length));
+        }
         this.updateWaypoints();
         if (this.waypoints.length < 2) {
             this.setStatus("도착점을 추가하려면 지도를 한 번 더 클릭하세요.");
@@ -871,13 +904,26 @@ export class RouteMakerControl {
                 icon: "delete",
                 label
             }]);
-            if (!fromTouch) this.suppressNextContextMenu = true;
             return;
         }
 
         const nearest = this.findNearestRoutePoint(point);
+        const clicked = this.map.unproject(point);
+        const straightAction = {
+            action: "append-straight",
+            icon: "straight",
+            label: "여기까지 직선으로 연결"
+        };
         if (!nearest) {
-            this.hideContextMenu();
+            if (this.waypoints.length === 0) {
+                this.hideContextMenu();
+                return;
+            }
+            originalEvent?.preventDefault();
+            this.showContextMenu(point, {
+                type: "point",
+                coordinates: [clicked.lng, clicked.lat]
+            }, [straightAction]);
             return;
         }
 
@@ -896,7 +942,7 @@ export class RouteMakerControl {
                 icon: "route",
                 label: "경로로 전환"
             };
-        const actions = [modeAction];
+        const actions = [modeAction, straightAction];
         if (this.isLoopRoute()) {
             actions.push({
                 action: "set-start-here",
@@ -907,9 +953,9 @@ export class RouteMakerControl {
         this.showContextMenu(point, {
             type: "leg",
             index: nearest.legIndex,
-            coordinates: nearest.coordinates
+            coordinates: nearest.coordinates,
+            clickedCoordinates: [clicked.lng, clicked.lat]
         }, actions);
-        if (!fromTouch) this.suppressNextContextMenu = true;
     }
 
     showContextMenu(point, context, actions) {
@@ -950,6 +996,8 @@ export class RouteMakerControl {
             this.removeWaypointAt(context.index);
         } else if (menuAction === "set-leg-mode" && context.type === "leg") {
             this.setRouteLegMode(context.index, mode);
+        } else if (menuAction === "append-straight") {
+            this.appendStraightWaypoint(context.clickedCoordinates || context.coordinates);
         } else if (menuAction === "set-start-here" && context.type === "leg") {
             this.setStartPointAt(context.index, context.coordinates);
         }
@@ -1355,6 +1403,35 @@ export class RouteMakerControl {
         this.ensureLayers();
     }
 
+
+    // 모드 ON: 그라데이션+흰 테두리+웨이포인트/거리 마커 (강조)
+    // 모드 OFF: gpx 업로드 강조 해제 상태처럼 얇은 주황색 줄만
+    applyRouteDisplayMode() {
+        if (!this.map) return;
+        const active = this.active;
+        const setVis = (id, visible) => {
+            if (this.map.getLayer(id)) this.map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
+        };
+        // 강조 요소는 모드 안에서만
+        [GRADIENT_LAYER_ID, WAYPOINT_LAYER_ID, VIA_WAYPOINT_LAYER_ID,
+         VIA_WAYPOINT_HOVER_LAYER_ID, WAYPOINT_BORDER_LAYER_ID, DISTANCE_LAYER_ID,
+         HOVER_LINE_LAYER_ID, HOVER_BORDER_LAYER_ID, DRAG_PREVIEW_LAYER_ID]
+            .forEach(id => setVis(id, active));
+        if (this.map.getLayer(LINE_BORDER_LAYER_ID)) {
+            this.map.setPaintProperty(LINE_BORDER_LAYER_ID, "line-width",
+                active ? ["interpolate", ["linear"], ["zoom"], 5, 6, 12, 8] : 0);
+        }
+        if (this.map.getLayer(LINE_LAYER_ID)) {
+            this.map.setPaintProperty(LINE_LAYER_ID, "line-color", ROUTE_COLOR);
+            this.map.setPaintProperty(LINE_LAYER_ID, "line-width",
+                active
+                    ? ["interpolate", ["linear"], ["zoom"], 9, 3, 16, 5]
+                    // script_gpx applyUploadedRouteDesign 과 같은 얇은 폭
+                    : ["interpolate", ["linear"], ["zoom"], 11, 4, 13, 1.5]);
+            this.map.setPaintProperty(LINE_LAYER_ID, "line-opacity", 1);
+        }
+    }
+
     setActive(active) {
         if (active && !this.active) this.map.fire("route-search-leave");
         this.clearRouteHover();
@@ -1391,6 +1468,7 @@ export class RouteMakerControl {
         if (active && this.waypoints.length === 0) {
             this.setStatus("지도를 클릭해 시작점을 추가하세요.");
         }
+        this.applyRouteDisplayMode();
     }
 
     setStatus(message, isError = false) {
@@ -1545,7 +1623,7 @@ export class RouteMakerControl {
                 fallback: !isStraight
             };
         });
-        if (staleLegIndexes.length > 0) this.updateRouteLine();
+        this.updateRouteLine(); // 직선 구간은 stale이 아니어도 선을 다시 그려야 함
 
         const routeRequestLegIndexes = staleLegIndexes.filter(
             legIndex => this.routeLegModes[legIndex] !== "straight"
@@ -2088,6 +2166,7 @@ export class RouteMakerControl {
         }
 
         this.updateSources();
+        this.applyRouteDisplayMode();
     }
 
     getLineData() {
@@ -2406,29 +2485,46 @@ ${trackPoints}
         }
     }
 
+    handleLoadJsonEvent(event) {
+        // script_gpx 드래그드롭에서 { file } 또는 { data } 로 전달
+        if (event?.file) this.loadEditableRouteFile(event.file);
+        else if (event?.data) this.loadEditableRoute(event.data);
+    }
+
+    async loadEditableRouteFile(file) {
+        try {
+            this.loadEditableRoute(JSON.parse(await file.text()));
+        } catch (error) {
+            this.setActive(true);
+            this.setStatus(`경로 불러오기 실패: ${error.message}`, true);
+        }
+    }
+
+    loadEditableRoute(data) {
+        if (!Array.isArray(data?.waypoints)) throw new Error("잘못된 경로 파일입니다.");
+        this.setActive(true); // 경로 생성 모드 진입
+        this.pushHistory();
+        this.abortRouteRequest();
+        this.clearRouteHover();
+        this.profile = data.profile === "bicycle" ? "bicycle" : "pedestrian";
+        if (this.profileSelect) this.profileSelect.value = this.profile;
+        this.waypoints = data.waypoints;
+        this.routeLegs = Array.isArray(data.routeLegs) ? data.routeLegs : [];
+        this.routeLegKeys = Array.isArray(data.routeLegKeys) ? data.routeLegKeys : [];
+        this.routeLegMetrics = Array.isArray(data.routeLegMetrics) ? data.routeLegMetrics : [];
+        this.routeLegModes = Array.isArray(data.routeLegModes) ? data.routeLegModes : [];
+        this.routeMetrics = null;
+        this.updateSources();
+        this.fitBoundsToLoadedRoute();
+        if (this.waypoints.length >= 2) this.calculateRoute();
+        else this.setStatus("도착점을 추가하려면 지도를 한 번 더 클릭하세요.");
+    }
+
     async handleProjectFileChange(event) {
         const file = event.target?.files?.[0];
         if (!file) return;
         try {
-            const data = JSON.parse(await file.text());
-            if (!Array.isArray(data.waypoints)) throw new Error("잘못된 경로 파일입니다.");
-            this.pushHistory();
-            this.abortRouteRequest();
-            this.clearRouteHover();
-            this.profile = data.profile === "bicycle" ? "bicycle" : "pedestrian";
-            if (this.profileSelect) this.profileSelect.value = this.profile;
-            this.waypoints = data.waypoints;
-            this.routeLegs = Array.isArray(data.routeLegs) ? data.routeLegs : [];
-            this.routeLegKeys = Array.isArray(data.routeLegKeys) ? data.routeLegKeys : [];
-            this.routeLegMetrics = Array.isArray(data.routeLegMetrics) ? data.routeLegMetrics : [];
-            this.routeLegModes = Array.isArray(data.routeLegModes) ? data.routeLegModes : [];
-            this.routeMetrics = null;
-            this.updateSources();
-            this.fitBoundsToLoadedRoute();
-            if (this.waypoints.length >= 2) this.calculateRoute();
-            else this.setStatus("도착점을 추가하려면 지도를 한 번 더 클릭하세요.");
-        } catch (error) {
-            this.setStatus(`경로 불러오기 실패: ${error.message}`, true);
+            await this.loadEditableRouteFile(file);
         } finally {
             event.target.value = "";
         }

@@ -652,8 +652,15 @@ export const gpx = (() => {
         });
     }
 
+
     function processFiles(files) {
-        const filteredFiles = Array.from(files).filter((f) => /\.(gpx|tcx)$/i.test(f.name));
+        const all = Array.from(files);
+        // JSON: 경로 생성 모드로 불러오기
+        all.filter((f) => /\.json$/i.test(f.name)).forEach((file) => {
+            // 경로 생성 모드(RouteMakerControl)가 받아서 수정 가능한 경로로 불러옴
+            state.map.fire("route-maker-load-json", { file });
+        });
+        const filteredFiles = all.filter((f) => /\.(gpx|tcx)$/i.test(f.name));
         if (filteredFiles.length === 0) return;
 
         const readPromises = filteredFiles.map((file) => {
@@ -708,6 +715,12 @@ export const gpx = (() => {
             e.preventDefault();
             dragCounter++;
             mapContainer.classList.add("drag-over");
+            // 드래그 중엔 파일명을 못 읽음(보안). MIME 타입으로만 구분 가능.
+            // json은 application/json, gpx/tcx는 브라우저마다 제각각이라 나머지로 취급.
+            const types = [...(e.dataTransfer?.items || [])]
+                .filter((i) => i.kind === "file").map((i) => i.type);
+            mapContainer.dataset.dragKind =
+                types.length && types.every((t) => t === "application/json") ? "json" : "track";
         });
         mapContainer.addEventListener("dragover", (e) => {
             e.preventDefault();
@@ -717,6 +730,7 @@ export const gpx = (() => {
             dragCounter--;
             if (dragCounter === 0) {
                 mapContainer.classList.remove("drag-over");
+                delete mapContainer.dataset.dragKind;
             }
         });
 
@@ -724,6 +738,7 @@ export const gpx = (() => {
             e.preventDefault();
             dragCounter = 0;
             mapContainer.classList.remove("drag-over");
+            delete mapContainer.dataset.dragKind;
 
             processFiles(e.dataTransfer.files);
         });
@@ -752,7 +767,7 @@ export const gpx = (() => {
         document.getElementById("gpx-upload-btn")?.addEventListener("click", () => {
             const fileInput = document.createElement("input");
             fileInput.type = "file";
-            fileInput.accept = ".gpx,.tcx";
+            fileInput.accept = ".gpx,.tcx,.json";
             fileInput.multiple = true;
             fileInput.addEventListener("change", (e) => {
                 processFiles(e.target.files);

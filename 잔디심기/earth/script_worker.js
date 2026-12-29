@@ -265,6 +265,11 @@ async function handleLod(data) {
 
 self.onmessage = async (event) => {
     const data = event.data || {};
+        if (data.type === "gpx") {
+            const coordinates = gpxToCoordinates(data.gpxText);
+            self.postMessage({ type: "gpx-done", encodedCoordinates: encodeCoordinates(coordinates), path: data.path });
+            return;
+        }
     try {
         if (data.type === "lod") {
             await handleLod(data);
@@ -281,3 +286,38 @@ self.onmessage = async (event) => {
         }
     }
 };
+
+// ---- gpx-worker.js 병합: GPX 텍스트 -> 인코딩 좌표 ----
+// 메인에서 { type: "gpx", gpxText, path } 로 보내면
+// { type: "gpx-done", encodedCoordinates, path } 로 답합니다.
+function gpxToCoordinates(gpxText) {
+    const coordinates = [];
+    const regex = /<trkpt\s+lat="([^"]+)"\s+lon="([^"]+)"/g;
+    let match;
+    while ((match = regex.exec(gpxText)) !== null) {
+        const lat = parseFloat(match[1]);
+        const lon = parseFloat(match[2]);
+        if (!isNaN(lat) && !isNaN(lon)) coordinates.push([lon, lat]);
+    }
+    return coordinates;
+}
+function encodeCoordinates(coordinates) {
+    if (!coordinates || coordinates.length === 0) return "";
+    let encoded = "", lastLat = 0, lastLon = 0;
+    function encodeValue(value) {
+        value = value < 0 ? ~(value << 1) : value << 1;
+        while (value >= 0x20) {
+            encoded += String.fromCharCode((0x20 | (value & 0x1f)) + 63);
+            value >>= 5;
+        }
+        encoded += String.fromCharCode(value + 63);
+    }
+    for (const [lonDeg, latDeg] of coordinates) {
+        const lat = Math.round(latDeg * 1e6);
+        const lon = Math.round(lonDeg * 1e6);
+        encodeValue(lat - lastLat);
+        encodeValue(lon - lastLon);
+        lastLat = lat; lastLon = lon;
+    }
+    return encoded;
+}

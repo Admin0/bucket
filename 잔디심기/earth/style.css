@@ -95,23 +95,6 @@ map::selection,
     fill: #333;
 }
 
-#map.drag-over:before {
-    content: "Drag and drop a .gpx or .tcx file to display the route.";
-    position: absolute;
-    font-size: 3em;
-    width: calc(100% - 2em - 6px);
-    height: calc(100% - 2em - 6px);
-    line-height: 1.5;
-    padding: 1em;
-    border: 3px dashed #00ff7f;
-    background-color: rgba(0, 255, 127, 0.1);
-    display: flex;
-    color: #00ff7f;
-    z-index: 255;
-    justify-content: center;
-    align-items: center;
-}
-
 #map.route-maker-active::before {
     content: "";
     position: absolute;
@@ -138,6 +121,29 @@ map::selection,
     pointer-events: none;
     z-index: 2;
     transition: 0.5s;
+}
+
+#map.drag-over:before {
+    content: "Drag and drop a .gpx or .tcx file to display the route.";
+    position: absolute;
+    font-size: 3em;
+    line-height: 1.5;
+    inset: 0;
+    padding: 1em;
+    border: 3px dashed #00ff7f;
+    background-color: rgba(0, 255, 127, 0.1);
+    display: flex;
+    color: #00ff7f;
+    z-index: 255;
+    justify-content: center;
+    align-items: center;
+}
+
+#map.drag-over[data-drag-kind="json"]:before {
+    content: "Drag and drop a .json file to edit the route.";
+    border: 3px dashed #fc5200;
+    background-color: rgba(252, 82, 0, 0.1);
+    color: #fc5200;
 }
 
 body:not(.alt) #gpx-list-container li.search-result .distance .replace,
