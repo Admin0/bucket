@@ -403,50 +403,38 @@ hermes.track = function () {
 
         // 트랙 스크롤 동기화 및 그림자 효과 업데이트
         const tracks = document.querySelectorAll('.track');
-        let isSyncing = false; // 스크롤 동기화 중 무한 루프 방지용 플래그
+        let syncSource = null;   // 동기화를 일으킨 트랙 (그 트랙의 이벤트만 처리)
+        let syncFrame = 0;
+
+        const updateShadows = () => {
+            tracks.forEach(t => {
+                const { scrollTop, scrollHeight, clientHeight } = t;
+                t.classList.toggle('shadow-top', scrollTop > 0);
+                t.classList.toggle('shadow-bottom', scrollTop + clientHeight < scrollHeight - 1);
+            });
+        };
+        updateShadows();
 
         tracks.forEach(track => {
-            // 각 트랙에 대해 초기 그림자 상태를 설정합니다.
-            const initialUpdate = () => {
-                const { scrollTop, scrollHeight, clientHeight } = track;
-                const isAtTop = scrollTop === 0;
-                const isAtBottom = scrollTop + clientHeight >= scrollHeight - 1;
-                track.classList.toggle('shadow-top', !isAtTop);
-                track.classList.toggle('shadow-bottom', !isAtBottom);
-            };
-            initialUpdate();
-
-            track.addEventListener('scroll', e => {
-                // 동기화로 인한 스크롤 이벤트인 경우, 추가 동작을 방지합니다.
-                if (isSyncing) return;
-
-                // 동기화 시작을 알립니다.
-                isSyncing = true;
-
-                const scrolledTrack = e.target;
-
-                // 스크롤 동기화: 현재 스크롤된 트랙의 위치를 다른 모든 트랙에 적용합니다.
-                tracks.forEach(otherTrack => {
-                    if (otherTrack !== scrolledTrack) {
-                        otherTrack.scrollTop = scrolledTrack.scrollTop;
-                    }
+            track.addEventListener('scroll', () => {
+                // 다른 트랙을 맞추는 중에 생긴 이벤트는 무시 (핑퐁 방지)
+                if (syncSource && syncSource !== track) return;
+                syncSource = track;
+                // 트랙패드는 이벤트가 초당 수십 번 오므로 프레임당 한 번만 동기화
+                if (syncFrame) return;
+                syncFrame = requestAnimationFrame(() => {
+                    syncFrame = 0;
+                    const top = syncSource.scrollTop;
+                    tracks.forEach(other => {
+                        if (other !== syncSource && other.scrollTop !== top) {
+                            other.scrollTop = top;
+                        }
+                    });
+                    updateShadows();
+                    // 동기화로 생긴 scroll 이벤트가 지나간 뒤에 해제
+                    requestAnimationFrame(() => { syncSource = null; });
                 });
-
-                // 그림자 업데이트: 모든 트랙의 그림자 상태를 다시 계산하고 적용합니다.
-                tracks.forEach(t => {
-                    const { scrollTop, scrollHeight, clientHeight } = t;
-                    const isAtTop = scrollTop === 0;
-                    const isAtBottom = scrollTop + clientHeight >= scrollHeight - 1;
-                    t.classList.toggle('shadow-top', !isAtTop);
-                    t.classList.toggle('shadow-bottom', !isAtBottom);
-                });
-
-                // requestAnimationFrame을 사용하여 다음 프레임에 동기화 플래그를 리셋합니다.
-                // 이는 불필요한 재동기화를 방지하고 부드러운 스크롤을 보장합니다.
-                requestAnimationFrame(() => {
-                    isSyncing = false;
-                });
-            });
+            }, { passive: true });
         });
 
         // 최고 기록에 대한 툴팁

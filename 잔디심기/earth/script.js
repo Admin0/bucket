@@ -198,7 +198,18 @@ class EarthControl {
                     JSON.stringify(currentLocation)
                 );
 
-                map.setCenter(currentLocation);
+                // 뿅 이동 대신 스르륵: 거리가 멀면 flyTo 곡선이 자연스럽고,
+                // 가까우면 easeTo가 덜 어지러움
+                const from = map.getCenter();
+                const distKm = Math.hypot(
+                    (currentLocation[0] - from.lng) * 88, // 위도 37도 부근 경도 1도 ≈ 88km
+                    (currentLocation[1] - from.lat) * 111
+                );
+                if (distKm > 100) {
+                    map.flyTo({ center: currentLocation, zoom: Math.max(map.getZoom(), 12), speed: 1.2, curve: 1.4, essential: true });
+                } else if (distKm > 0.05) {
+                    map.easeTo({ center: currentLocation, duration: 1200, essential: true });
+                }
             },
             error => {
                 console.warn("현재 위치를 가져오지 못했습니다:", error);
